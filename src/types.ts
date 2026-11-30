@@ -13,6 +13,7 @@ export interface Person {
   phone: string | null;
   is_organizer: number;
   texts_opt_out: number;
+  has_whatsapp: number;
   link_version: number;
   removed_at: number | null;
 }
@@ -44,6 +45,7 @@ export interface GroupSettings {
   name: string;
   time_zone: string;
   default_courses: string;
+  join_code: string | null;
 }
 
 /** Who is making the request. "dinner" scope comes from a one-dinner link. */

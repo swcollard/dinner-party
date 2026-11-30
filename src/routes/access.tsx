@@ -11,13 +11,13 @@ import {
   verifyPersonal,
 } from "../auth/session";
 import { MIN_SECRET_LENGTH, secretsMatch } from "../auth/tokens";
-import { createGroup, findActivePerson, getSettings } from "../db/people";
+import { addMember, createGroup, findActivePerson, getSettings } from "../db/people";
 import { normalizePhone } from "../domain/messages";
 import { isTimeZone } from "../domain/time";
 import type { AppEnv, Person } from "../types";
 import { Field, Layout } from "../views/layout";
-import { neutral, problem, readForm } from "./http";
-import { personName } from "./names";
+import { absoluteUrl, neutral, problem, readForm } from "./http";
+import { isNameTaken, memberForm, personName } from "./names";
 
 const setupForm = z.object({
   secret: z.string(),
@@ -138,6 +138,99 @@ access.post("/i/:token", async (c) => {
   if (!found) return neutral(c);
   rememberInvitation(c, token, found.dinnerPublicId, invitationExpiresAt(found.dinnerStartsAt));
   return c.redirect(`/d/${found.dinnerPublicId}`, 303);
+});
+
+/** The group's settings, if `code` is its current group invite code. */
+async function verifyJoinCode(c: Context<AppEnv>, code: string) {
+  if (!/^[\w-]{22}$/.test(code)) return null;
+  const settings = await getSettings(c.env.DB);
+  if (!settings?.join_code) return null;
+  return (await secretsMatch(code, settings.join_code)) ? settings : null;
+}
+
+function AlreadyIn(props: { c: Context<AppEnv>; group: string }) {
+  const actor = props.c.get("actor")!;
+  return (
+    <Layout title={`You're already in ${props.group}`} actor={actor}>
+      <h1>You're already in {props.group}</h1>
+      <p>This browser knows you as {actor.person.name}. Someone else on this device? Choose "Not you?" first.</p>
+      <p><a class="button" href="/">See dinners</a></p>
+    </Layout>
+  );
+}
+
+// Link previews fetch this, so GET only shows the form.
+access.get("/j/:code", async (c) => {
+  const settings = await verifyJoinCode(c, c.req.param("code"));
+  if (!settings) return neutral(c);
+  if (c.get("actor")?.scope === "full") return c.html(<AlreadyIn c={c} group={settings.name} />);
+  return c.html(
+    <Layout title={`Join ${settings.name}`}>
+      <h1>Join {settings.name}</h1>
+      <p>Add yourself to see the group's dinners, RSVP and sign up to bring something.</p>
+      <form method="post" action={c.req.path} class="stack">
+        <Field label="Your name" name="name" required autocomplete="name" />
+        <Field label="Your phone" name="phone" type="tel" required autocomplete="tel" />
+        <label class="check"><input type="checkbox" name="hasWhatsapp" /> Message me on WhatsApp</label>
+        <p>Organizers see your phone number, and everyone in the group sees your name.</p>
+        <button>Join</button>
+      </form>
+    </Layout>,
+  );
+});
+
+access.post("/j/:code", async (c) => {
+  const back = c.req.path;
+  const settings = await verifyJoinCode(c, c.req.param("code"));
+  if (!settings) return neutral(c);
+  if (c.get("actor")?.scope === "full") return c.html(<AlreadyIn c={c} group={settings.name} />, 409);
+  const form = await readForm(c, memberForm);
+  const phone = form.success && normalizePhone(form.data.phone);
+  if (!form.success || !phone) return problem(c, "Enter your name and your full phone number.", back);
+  let publicId: string;
+  try {
+    publicId = await addMember(
+      c.env.DB,
+      { name: form.data.name, phone, hasWhatsapp: !!form.data.hasWhatsapp },
+      settings.time_zone,
+    );
+  } catch (error) {
+    if (isNameTaken(error)) {
+      return problem(
+        c,
+        "Someone in the group already goes by that name. If that's you, ask an organizer to send your link again. Otherwise, add an initial.",
+        back,
+        409,
+      );
+    }
+    throw error;
+  }
+  const person = await findActivePerson(c.env.DB, publicId);
+  if (!person) return neutral(c);
+  rememberPerson(c, await personalToken(c.env.LINK_SECRET, person));
+  return c.redirect("/welcome", 303);
+});
+
+/** After joining, the browser's cookie is all someone has, so offer them their link to keep. */
+access.get("/welcome", async (c) => {
+  const actor = c.get("actor");
+  if (actor?.scope !== "full") return neutral(c);
+  const link = absoluteUrl(c, `/k/${await personalToken(c.env.LINK_SECRET, actor.person)}`);
+  return c.html(
+    <Layout title="You're in" actor={actor}>
+      <h1>You're in, {actor.person.name}</h1>
+      <p>
+        This browser will remember you. To get back in from another phone or browser, save your personal link
+        somewhere private. Anyone who opens it acts as you.
+      </p>
+      <label>Your personal link <input readonly value={link} /></label>
+      <div class="actions">
+        <button type="button" class="secondary" data-copy={link} hidden>Copy link</button>
+        <a class="button" href="/">See dinners</a>
+      </div>
+      <p><a href="/profile">Add dietary restrictions</a></p>
+    </Layout>,
+  );
 });
 
 access.post("/forget", (c) => {

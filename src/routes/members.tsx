@@ -2,15 +2,26 @@ import { type Context, Hono } from "hono";
 import { z } from "zod";
 import { can } from "../auth/permissions";
 import { personalToken, rememberPerson } from "../auth/session";
-import { addMember, findActivePerson, getSettings, listMembers, reissueLink, removeMember, setOrganizer } from "../db/people";
-import { normalizePhone, smsUri } from "../domain/messages";
+import { randomId } from "../auth/tokens";
+import {
+  addMember,
+  findActivePerson,
+  getSettings,
+  listMembers,
+  reissueLink,
+  removeMember,
+  setHasWhatsapp,
+  setJoinCode,
+  setOrganizer,
+} from "../db/people";
+import { normalizePhone, whatsappUri } from "../domain/messages";
 import type { AppEnv } from "../types";
 import { Field, Layout } from "../views/layout";
+import { MessageButtons } from "../views/message";
 import { absoluteUrl, neutral, problem, readForm } from "./http";
-import { isNameTaken, NAME_TAKEN, personName } from "./names";
+import { isNameTaken, memberForm, NAME_TAKEN } from "./names";
 
-const memberForm = z.object({ name: personName, phone: z.string() });
-const organizerForm = z.object({ on: z.enum(["0", "1"]) });
+const toggleForm = z.object({ on: z.enum(["0", "1"]) });
 
 export const members = new Hono<AppEnv>();
 
@@ -23,6 +34,10 @@ members.use("*", async (c, next) => {
 
 members.get("/", async (c) => {
   const actor = c.get("actor")!;
+  const settings = await getSettings(c.env.DB);
+  if (!settings) return neutral(c);
+  const joinLink = settings.join_code && absoluteUrl(c, `/j/${settings.join_code}`);
+  const joinMessage = joinLink && `Join ${settings.name} on Dinner Club to see and RSVP to our dinners: ${joinLink}`;
   const people = await Promise.all(
     (await listMembers(c.env.DB)).map(async (person) => ({
       person,
@@ -32,6 +47,44 @@ members.get("/", async (c) => {
   return c.html(
     <Layout title="Members" actor={actor}>
       <h1>Members</h1>
+      <section>
+        <h2>Group invite link</h2>
+        {joinLink && joinMessage ? (
+          <>
+            <p>
+              Post this in your group chat. Anyone who opens it can add themselves to the group with their name and
+              phone number, so replace it if it gets passed further than you meant.
+            </p>
+            <p class="note">{joinMessage}</p>
+            <div class="actions">
+              <a class="button" href={whatsappUri(joinMessage)}>WhatsApp</a>
+              <button type="button" data-share={joinMessage} hidden>Share</button>
+              <button type="button" class="secondary" data-copy={joinMessage} hidden>Copy</button>
+            </div>
+            <details>
+              <summary>More</summary>
+              <label>Group invite link <input readonly value={joinLink} /></label>
+              <form method="post" action="/members/join-link">
+                <input type="hidden" name="on" value="1" />
+                <button class="secondary">Replace link (old one stops working)</button>
+              </form>
+              <form method="post" action="/members/join-link">
+                <input type="hidden" name="on" value="0" />
+                <button class="danger">Turn off group invite link</button>
+              </form>
+            </details>
+          </>
+        ) : (
+          <>
+            <p>One link for a group chat that lets people add themselves, instead of adding everyone here.</p>
+            <form method="post" action="/members/join-link">
+              <input type="hidden" name="on" value="1" />
+              <button>Create group invite link</button>
+            </form>
+          </>
+        )}
+      </section>
+      <h2>Everyone</h2>
       <p>Send each person their own link once. Anyone who opens it acts as them.</p>
       <ul class="cards">
         {people.map(({ person, link }) => {
@@ -39,17 +92,21 @@ members.get("/", async (c) => {
           const path = `/members/${person.public_id}`;
           return (
             <li>
-              <h2>{person.name}{person.is_organizer ? " (organizer)" : ""}</h2>
-              <p>{person.phone ?? "No phone number"}</p>
+              <h3>{person.name}{person.is_organizer ? " (organizer)" : ""}</h3>
+              <p>{person.phone ? `${person.phone}${person.has_whatsapp ? " · WhatsApp" : ""}` : "No phone number"}</p>
               <div class="actions">
-                {person.phone && !person.texts_opt_out && (
-                  <a class="button" href={smsUri([person.phone], message)}>Text link</a>
-                )}
+                <MessageButtons person={person} body={message} what="link" />
                 <button type="button" data-copy={link} hidden>Copy link</button>
               </div>
               <details>
                 <summary>More</summary>
                 <label>Personal link <input readonly value={link} /></label>
+                {person.phone && (
+                  <form method="post" action={`${path}/whatsapp`}>
+                    <input type="hidden" name="on" value={person.has_whatsapp ? "0" : "1"} />
+                    <button class="secondary">{person.has_whatsapp ? "Text instead of WhatsApp" : "Has WhatsApp"}</button>
+                  </form>
+                )}
                 <form method="post" action={`${path}/reissue`}>
                   <button class="secondary">Replace link (old one stops working)</button>
                 </form>
@@ -58,7 +115,10 @@ members.get("/", async (c) => {
                   <button class="secondary">{person.is_organizer ? "Remove as organizer" : "Make organizer"}</button>
                 </form>
                 <form method="post" action={`${path}/remove`}>
-                  <p>Removing deletes their phone number and dietary restrictions.</p>
+                  <p>
+                    Removing deletes their phone number and dietary restrictions.
+                    {joinLink && " They could rejoin with the group invite link, so replace that too if needed."}
+                  </p>
                   <button class="danger">Remove {person.name} from the group</button>
                 </form>
               </details>
@@ -70,6 +130,7 @@ members.get("/", async (c) => {
       <form method="post" action="/members" class="stack">
         <Field label="Name" name="name" required />
         <Field label="Phone" name="phone" type="tel" required />
+        <label class="check"><input type="checkbox" name="hasWhatsapp" /> Has WhatsApp</label>
         <button>Add member</button>
       </form>
     </Layout>,
@@ -83,11 +144,25 @@ members.post("/", async (c) => {
   const settings = await getSettings(c.env.DB);
   if (!settings) return neutral(c);
   try {
-    await addMember(c.env.DB, form.data.name, phone, settings.time_zone);
+    await addMember(c.env.DB, { name: form.data.name, phone, hasWhatsapp: !!form.data.hasWhatsapp }, settings.time_zone);
   } catch (error) {
     if (isNameTaken(error)) return problem(c, NAME_TAKEN, "/members", 409);
     throw error;
   }
+  return c.redirect("/members", 303);
+});
+
+members.post("/join-link", async (c) => {
+  const form = await readForm(c, toggleForm);
+  if (!form.success) return problem(c, "Try that again.", "/members");
+  await setJoinCode(c.env.DB, form.data.on === "1" ? randomId() : null);
+  return c.redirect("/members", 303);
+});
+
+members.post("/:id/whatsapp", async (c) => {
+  const form = await readForm(c, toggleForm);
+  if (!form.success) return problem(c, "Try that again.", "/members");
+  await setHasWhatsapp(c.env.DB, c.req.param("id"), form.data.on === "1");
   return c.redirect("/members", 303);
 });
 
@@ -111,7 +186,7 @@ async function refused(c: Context<AppEnv>, publicId: string) {
 }
 
 members.post("/:id/organizer", async (c) => {
-  const form = await readForm(c, organizerForm);
+  const form = await readForm(c, toggleForm);
   if (!form.success) return problem(c, "Try that again.", "/members");
   const id = c.req.param("id");
   if (!(await setOrganizer(c.env.DB, id, form.data.on === "1"))) return refused(c, id);

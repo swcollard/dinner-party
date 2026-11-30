@@ -22,6 +22,7 @@ import { formatDateTime, isPast, localToUtc, utcToLocal } from "../domain/time";
 import type { AppEnv, Dinner } from "../types";
 import { DietSummary } from "../views/diet";
 import { Field, Layout } from "../views/layout";
+import { MessageButtons } from "../views/message";
 import { RsvpPanel, WhosComing } from "../views/rsvp";
 import { calendarEvent } from "./calendar";
 import { absoluteUrl, neutral, problem, readForm } from "./http";
@@ -41,7 +42,7 @@ const dinnerForm = z.object({
   confirmed: z.literal("1").optional(),
 });
 const newDinnerForm = dinnerForm.extend({ host: z.string().optional() });
-const guestForm = z.object({ name: personName, phone: z.string().trim() });
+const guestForm = z.object({ name: personName, phone: z.string().trim(), hasWhatsapp: z.literal("on").optional() });
 
 function DinnerFields(props: { dinner?: Dinner; timeZone?: string }) {
   const { dinner, timeZone } = props;
@@ -336,9 +337,7 @@ dinners.get("/d/:id/send", async (c) => {
           <li>
             <h3>{person.name}{person.kind === "guest" ? " (guest)" : ""}</h3>
             <div class="actions">
-              {person.phone && !person.texts_opt_out && (
-                <a class="button" href={smsUri([person.phone], text(link))}>Text</a>
-              )}
+              <MessageButtons person={person} body={text(link)} />
               <button type="button" class="secondary" data-copy={text(link)} hidden>Copy</button>
             </div>
             <details>
@@ -361,6 +360,7 @@ dinners.get("/d/:id/send", async (c) => {
       <form method="post" action={`${path}/guests`} class="stack">
         <Field label="Name" name="name" required />
         <Field label="Phone (optional)" name="phone" type="tel" />
+        <label class="check"><input type="checkbox" name="hasWhatsapp" /> Has WhatsApp</label>
         <button>Add guest</button>
       </form>
     </Layout>,
@@ -375,7 +375,7 @@ dinners.post("/d/:id/guests", async (c) => {
   if (!form.success) return problem(c, "Enter the guest's name.", back);
   const phone = form.data.phone ? normalizePhone(form.data.phone) : null;
   if (form.data.phone && !phone) return problem(c, "That phone number doesn't look right.", back);
-  await addGuest(c.env.DB, loaded.dinner.id, form.data.name, phone);
+  await addGuest(c.env.DB, loaded.dinner.id, { name: form.data.name, phone, hasWhatsapp: !!form.data.hasWhatsapp });
   return c.redirect(back, 303);
 });
 

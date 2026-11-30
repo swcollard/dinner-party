@@ -53,16 +53,23 @@ export async function listMembers(db: D1Database): Promise<Person[]> {
   return results;
 }
 
-/** New members join dinners that aren't past, including cancelled ones, which the host may bring back. */
-export async function addMember(db: D1Database, name: string, phone: string, timeZone: string): Promise<void> {
+/**
+ * New members join dinners that aren't past, including cancelled ones, which the host may bring back.
+ * Returns the new member's public id.
+ */
+export async function addMember(
+  db: D1Database,
+  member: { name: string; phone: string; hasWhatsapp: boolean },
+  timeZone: string,
+): Promise<string> {
   const publicId = randomId();
   const { results } = await db
     .prepare("SELECT id, starts_at FROM dinners")
     .all<{ id: number; starts_at: number | null }>();
   await db.batch([
     db
-      .prepare("INSERT INTO people (public_id, kind, name, phone) VALUES (?, 'member', ?, ?)")
-      .bind(publicId, name, phone),
+      .prepare("INSERT INTO people (public_id, kind, name, phone, has_whatsapp) VALUES (?, 'member', ?, ?, ?)")
+      .bind(publicId, member.name, member.phone, member.hasWhatsapp ? 1 : 0),
     ...results
       .filter((dinner) => !isPast(dinner.starts_at, timeZone))
       .map((dinner) =>
@@ -73,6 +80,19 @@ export async function addMember(db: D1Database, name: string, phone: string, tim
           .bind(randomId(), dinner.id, publicId),
       ),
   ]);
+  return publicId;
+}
+
+export async function setHasWhatsapp(db: D1Database, publicId: string, on: boolean): Promise<void> {
+  await db
+    .prepare("UPDATE people SET has_whatsapp = ? WHERE public_id = ? AND removed_at IS NULL")
+    .bind(on ? 1 : 0, publicId)
+    .run();
+}
+
+/** A new code turns the group link on and stops any earlier one working; null turns it off. */
+export async function setJoinCode(db: D1Database, code: string | null): Promise<void> {
+  await db.prepare("UPDATE group_settings SET join_code = ? WHERE id = 1").bind(code).run();
 }
 
 export async function reissueLink(db: D1Database, publicId: string): Promise<void> {

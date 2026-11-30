@@ -32,6 +32,13 @@ npm run dev -- --var PUBLIC_BASE_URL:https://<your-tunnel>.trycloudflare.com
 
 ## Known limits
 
+- Nothing on the web can tell whether someone has WhatsApp, so each person says so: on their profile, when they
+  join with the group invite link, or an organizer ticks "Has WhatsApp" for them. Those people get a WhatsApp
+  button first, with Text kept as a fallback.
+
+- Anyone holding the group invite link can join, including someone it was forwarded to or a member who was
+  removed. Replace or turn off the link on Members if that happens.
+
 - One-dinner links (the ones on Send invite) stop working 7 days after their dinner. Members still have
   their personal links; guests would need a new invitation.
 
