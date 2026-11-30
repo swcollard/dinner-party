@@ -41,7 +41,7 @@ export function icsFile(event: CalendarEvent, now = Date.now()): string {
     "PRODID:-//Dinner Club//EN",
     "METHOD:PUBLISH",
     "BEGIN:VEVENT",
-    `UID:${event.uid}@dinner-club`,
+    `UID:${event.uid}@dinner-party`,
     `DTSTAMP:${stamp(now)}`,
     `DTSTART:${stamp(event.startsAt)}`,
     `DTEND:${stamp(event.startsAt + DURATION)}`,
