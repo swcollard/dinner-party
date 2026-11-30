@@ -7,8 +7,8 @@
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "dinner-club-v1",
-      "database_id": "d671766c-d18d-42b7-a804-2d1fe1ce5877",
+      // No database_id: the first deploy creates the database and Wrangler records it.
+      "database_name": "dinner-party",
       "migrations_dir": "migrations"
     }
   ],
