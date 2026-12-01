@@ -88,7 +88,7 @@ members.get("/", async (c) => {
       <p>Send each person their own link once. Anyone who opens it acts as them.</p>
       <ul class="cards">
         {people.map(({ person, link }) => {
-          const message = `Hi ${person.name}, here's your Dinner Club link: ${link}`;
+          const message = `Hi ${person.name}, here's your Dinner Party link: ${link}`;
           const path = `/members/${person.public_id}`;
           return (
             <li>
