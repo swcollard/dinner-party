@@ -94,6 +94,9 @@ info:
     * **CSRF:** every non-`GET`/`HEAD` request must carry an `Origin` header whose host matches the
       request host or `PUBLIC_BASE_URL`; otherwise `403` `Cross-site request blocked` (plain text).
       This is not repeated on each operation unless it is the only `403`.
+    * **Misconfiguration:** while `LINK_SECRET` is shorter than 32 characters or `PUBLIC_BASE_URL` is not a
+      plain `http(s)` address, **every** request that reaches the Worker gets a `503` "Not set up yet" HTML
+      page naming the setting to fix. This is not repeated per operation.
     * **Response headers on every response:** `Cache-Control: no-store`, `Referrer-Policy: same-origin`,
       `X-Robots-Tag: noindex, nofollow`, `X-Content-Type-Options: nosniff`, and a strict
       `Content-Security-Policy` (`default-src 'self'`, `frame-ancestors 'none'`, `form-action 'self'`).
@@ -146,7 +149,7 @@ servers:
     description: Deployed Worker. Must equal the `PUBLIC_BASE_URL` binding.
     variables:
       publicBaseUrl:
-        default: https://dinner-club.example.workers.dev
+        default: https://dinner-party.example.workers.dev
 
 tags:
   - name: Setup and access
@@ -875,7 +878,7 @@ paths:
       operationId: downloadCalendarEvent
       summary: Download an iCalendar event
       description: |
-        A snapshot of the dinner as one `VEVENT` (UID `{dinnerPublicId}@dinner-club`, 3 hours long since
+        A snapshot of the dinner as one `VEVENT` (UID `{dinnerPublicId}@dinner-party`, 3 hours long since
         dinners have no end time). Only `confirmed` dinners with a date have one. The dinner page also
         links to Google Calendar's "add event" URL, which the server builds and renders into the page
         from the same data.

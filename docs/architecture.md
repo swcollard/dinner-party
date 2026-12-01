@@ -35,7 +35,7 @@ progressive enhancement only: it reveals Copy and Share buttons and ticks the "O
 | Web framework | [Hono](https://hono.dev/) with JSX views (`src/index.tsx`) |
 | Database | Cloudflare D1 (SQLite), accessed with hand-written SQL (`src/db/*`) |
 | Validation | `zod` on form bodies (`readForm` in `src/routes/http.tsx`) |
-| Bindings | `DB`, `SETUP_SECRET`, `LINK_SECRET`, `PUBLIC_BASE_URL` (`src/types.ts`) |
+| Bindings | `DB`; secrets `SETUP_SECRET` and `LINK_SECRET`; `PUBLIC_BASE_URL`, a non-secret `vars` entry in `wrangler.jsonc` (`src/types.ts`) |
 | Static files | `public/` served by the Workers assets binding |
 | Tests | Vitest in the Workers runtime (`test/`), Playwright end to end (`e2e/`) |
 
@@ -299,11 +299,14 @@ pages and only if it names a *different* person.
 
 ## 5. Request pipeline
 
-Every request passes the same three middlewares (`src/index.tsx`), then a handler that checks permission.
+Every request that reaches the Worker passes the same four middlewares, in this order (`src/index.tsx`):
+`securityHeaders`, `requireConfig`, `sameOriginPosts`, `loadActor`. Then a handler checks permission.
 
 ```mermaid
 flowchart TD
-    req["Request"] --> post{"POST?"}
+    req["Request"] --> cfg{"requireConfig:<br/>LINK_SECRET and<br/>PUBLIC_BASE_URL valid?"}
+    cfg -- no --> x503["503 'Not set up yet' page<br/>(says which setting to fix)"]
+    cfg -- yes --> post{"POST?"}
     post -- yes --> origin{"Origin host matches<br/>request or PUBLIC_BASE_URL?"}
     origin -- no --> x403["403 Cross-site request blocked<br/>(plain text)"]
     origin -- yes --> actor
@@ -315,6 +318,7 @@ flowchart TD
     valid -- no --> problem["400 / 403 / 404 / 409<br/>'Something needs fixing'"]
     valid -- yes --> ok["200 HTML page<br/>or write + 303 redirect"]
     x403 --> hdr
+    x503 --> hdr
     neutral --> hdr
     problem --> hdr
     ok --> hdr["securityHeaders added to every response:<br/>no-store, same-origin referrer, noindex,<br/>nosniff, strict CSP"]
@@ -324,7 +328,8 @@ flowchart TD
 setup all return the *identical* page, so a stranger or a link preview learns nothing. Treat a `404` as "not found
 *or* not allowed". Distinct `400/403/404/409` pages appear only once the caller is a known, legitimate person and the
 problem is something they can fix. The one exception is `/setup`, which answers anonymous callers with `400` (bad
-form), `403` (wrong secret) or `503` (locked) until the group exists.
+form), `403` (wrong secret) or `503` (locked) until the group exists. Separately, *any* request answers `503` while the
+Worker is misconfigured (see gotcha 14).
 
 Two helpers keep handlers short:
 
@@ -583,7 +588,8 @@ Things that are easy to trip over, so they are written down.
     only the identity shown. The error page and the "Continue as…?" page pass no such path, so there the button posts to
     `/forget`, which clears **only the personal cookie**. A guest on a one-dinner link who clicks it from, say, a
     "replies are closed" page stays identified.
-14. **Two bindings fail late.** `SETUP_SECRET` is checked at setup, but `LINK_SECRET` is not: if it is shorter than 32
-    characters, signing a link throws, so `/members`, Send invite and link-opening return `500`. And
-    `PUBLIC_BASE_URL` is parsed on every POST for the origin check, so an unset or malformed value should make every
-    POST fail. *Both from reading the code; not exercised in a test.*
+14. **A misconfigured Worker answers every request with a `503` "Not set up yet" page** (`src/routes/config.tsx`), which
+    lists what to fix and logs the same message. It checks that `LINK_SECRET` is at least 32 characters and that
+    `PUBLIC_BASE_URL` is an `http(s)` address with no path, query or fragment. `SETUP_SECRET` is deliberately not
+    part of this check: only `/setup` uses it, and that page explains itself. (By default Cloudflare serves matching
+    static files from `public/` without running the Worker, so they would not see this page.)

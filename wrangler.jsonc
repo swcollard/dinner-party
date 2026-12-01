@@ -1,17 +1,21 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "dinner-club",
+  "name": "dinner-party",
   "main": "src/index.tsx",
   "compatibility_date": "2026-06-01",
   "assets": { "directory": "./public" },
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "dinner-club-v1",
-      "database_id": "d671766c-d18d-42b7-a804-2d1fe1ce5877",
+      // No database_id: the first deploy creates the database and Wrangler records it.
+      "database_name": "dinner-party",
       "migrations_dir": "migrations"
     }
   ],
+  // Not secret. Local dev, tests and CI override it.
+  "vars": {
+    "PUBLIC_BASE_URL": "https://dinner-party.swcollard12.workers.dev"
+  },
   // /k and /i URLs carry tokens, so request logging stays off.
   "observability": { "enabled": false }
 }

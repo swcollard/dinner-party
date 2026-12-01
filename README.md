@@ -30,6 +30,25 @@ cloudflared tunnel --url http://localhost:8787
 npm run dev -- --var PUBLIC_BASE_URL:https://<your-tunnel>.trycloudflare.com
 ```
 
+## Deploying to Cloudflare
+
+Run these once, with fresh secrets rather than your local ones:
+
+```sh
+npx wrangler login
+npx wrangler deploy                              # also creates the dinner-party database
+npx wrangler d1 migrations apply DB --remote
+openssl rand -hex 32 | npx wrangler secret put LINK_SECRET
+openssl rand -hex 32 | tee ~/dinner-party-setup-secret.txt | npx wrangler secret put SETUP_SECRET
+```
+
+The site's address is `PUBLIC_BASE_URL` under `vars` in `wrangler.jsonc`, so deploys keep it.
+
+Then open `/setup`, enter the setup secret, and delete the saved copy. Until the secrets are set, pages
+say which one is missing. Changing `LINK_SECRET` later revokes every link.
+
+After merging changes, apply any new migrations first, then run `npx wrangler deploy`.
+
 ## Known limits
 
 - One-dinner links (the ones on Send invite) stop working 7 days after their dinner. Members still have
