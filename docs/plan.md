@@ -1,10 +1,11 @@
 # v1 plan: remaining milestones
 
-What is left before Dinner Party v1 is done, in the order to build it. Read with [`prd.md`](prd.md) (what the
-product should do) and [`architecture.md`](architecture.md) (how the code works today, including what is built and
-what is planned).
+What is left before Dinner Party v1 is done, in the order to build it. **This plan supersedes [`prd.md`](prd.md)**:
+where they differ, follow the plan. The PRD was revised on Dec 1, 2026 to match the decisions below, and still
+describes what the product should do. [`architecture.md`](architecture.md) describes how the code works today,
+including what is built and what is planned.
 
-Written Nov 30, 2026, after milestones 1–3 merged (PRs #2–#12).
+Written Nov 30, 2026, after milestones 1–3 merged (PRs #2–#12). Revised Dec 1, 2026.
 
 ## Status
 
@@ -29,10 +30,9 @@ Milestones 1–4 are enough for a pilot dinner if the host shares links by hand.
    If the group link loses the sign-in, milestone 5 sends one-dinner links one by one by default instead.
 2. **Commit `wrangler.jsonc`.** The first deploy wrote the new `database_id` into it and reformatted it with tabs. Keep the
    ID, and replace the comment saying there is no `database_id`.
-3. **Two leftover `dinner-club` strings** are in `docs/openapi.yaml` (the example server and the calendar UID). Fix them in
-   the first milestone 4 PR.
-4. **Display name.** The app still calls itself "Dinner Club" in the member link text message, the calendar `PRODID`, a
-   log line and the PRD title. Decide whether it becomes "Dinner Party".
+3. ~~Leftover `dinner-club` strings in `docs/openapi.yaml`.~~ Fixed.
+4. ~~Display name.~~ Decided: the app is called **Dinner Party** everywhere (the member link text message, the calendar
+   `PRODID`, the misconfiguration log line, the PRD, `architecture.md` and `openapi.yaml`).
 
 ## Decisions already made
 
@@ -48,6 +48,7 @@ These came from planning and review. Don't reopen them without a reason.
 - **The waitlist is derived** from `(queued_at, people before plus-ones, id)`, never stored.
 - **Warnings inform, never block** (allergens, duplicates).
 - **One group, one time zone.** "Past" means the dinner's local day is over.
+- **The app is called Dinner Party.**
 
 ## Milestone 4: menu, potluck and recipes
 
@@ -62,6 +63,10 @@ The tables already exist (`courses`, `slots`, `dishes`, `dish_tags`, `recipes`).
   `"host": true` gets its slots assigned to the host with `assignment_status = 'accepted'`.
 - Give every new dinner its menu in the same `db.batch` as `createDinner`.
 - Add `UNIQUE (dinner_id, position)` on courses and `UNIQUE (course_id, position)` on slots if reordering needs it.
+- `dishes.slot_id` references `slots` with no `ON DELETE` action, and D1 enforces foreign keys. Deleting a course
+  cascades to its slots, so deleting a course or slot that still has a dish fails. Every removal must first set
+  `slot_id = NULL` on its dishes, in the same `db.batch`. That is also how a removed slot's dish becomes a free-form
+  item. Test removing a filled slot and a course with filled slots.
 
 ### Rules
 
@@ -72,8 +77,8 @@ The tables already exist (`courses`, `slots`, `dishes`, `dish_tags`, `recipes`).
 - **Free-form items:** a dish with `slot_id = NULL` ("a bottle of wine", "ice"). Anyone who can claim can add one.
 - **Dropping:** people can edit or drop their own dish at any time. If the dinner is confirmed, dropping leaves a `drop`
   notice for the host. `dish.any` lets hosts and organizers edit or remove anyone's dish.
-- **Menu shape:** `menu.edit` adds, renames, reorders and removes courses and changes slot counts. Removing a filled slot
-  asks first and keeps the dish as a free-form item.
+- **Menu shape:** `menu.edit` adds, renames, reorders and removes courses and changes slot counts. Removing a filled slot,
+  or a course with filled slots, asks first and keeps the dishes as free-form items (see Data for the foreign key).
 - **Gaps:** show unfilled slots by course ("No dessert yet"), and a count on the host's view.
 - **Tags:** use the allergen list in `src/domain/diet.ts` as `contains:<allergen>`, plus `vegetarian`, `vegan` and
   `gluten free`. Shown as text, never color alone.
@@ -90,8 +95,15 @@ The tables already exist (`courses`, `slots`, `dishes`, `dish_tags`, `recipes`).
 
 ### Permissions
 
-These are defined in `src/auth/permissions.ts` but have no routes yet: `dish.own` (everyone coming, including one-dinner
-links), `dish.assign`, `dish.any` and `menu.edit` (host and organizer). Add a row for each to the permissions table test.
+These are defined in `src/auth/permissions.ts` but have no routes yet: `dish.own`, `dish.assign`, `dish.any` and
+`menu.edit` (host and organizer). Add a row for each to the permissions table test.
+
+`can()` only knows the actor's role, not their RSVP, so it grants `dish.own` to every member and every one-dinner link.
+The rule is narrower: only people **coming** (said yes, seated or waitlisted) may claim or add a dish. The claim and
+free-form routes check that themselves, from the caller's own invitation, and show "Say yes first" with the RSVP
+buttons otherwise. Hosts and organizers use `dish.any`, so they can still fix dishes for anyone. Editing or dropping a
+dish you already have stays allowed after you change your RSVP, so nobody is stuck with a dish they can't remove. Test
+a member who said no or maybe, and a one-dinner link that hasn't replied.
 
 ### Stacked PRs
 
@@ -143,8 +155,12 @@ The table and kinds exist (`change`, `drop`, `opening`, `assignment`).
 - `poll.vote`: yes, maybe or no per option, for anyone invited, one-dinner links included.
 - **Best date:** most yes votes, then most maybes, then the earliest. Highlight it; show who hasn't voted.
 - `poll.confirm`: sets `starts_at`, status `confirmed`, opens RSVPs, and drafts a "date confirmed" message. No deadline.
-- Check everything that assumes a date: calendar (confirmed only), `isPast(null)` (false), one-dinner link expiry (links
-  for dinners without a date keep working), the home page sort and the edit form.
+- Things that assume a date. Already right, so add tests rather than code: the calendar (`calendarEvent` returns
+  nothing unless the dinner is confirmed with a date), `isPast(null)` (false), one-dinner link expiry
+  (`invitationExpiresAt(null)` is null, so links for dinners without a date keep working), the home page sort (dinners
+  without a date come last) and the dinner page ("Date to be decided"). Still to do: the edit form, which must not
+  require or set a date for a polling dinner (the date comes only from `poll.confirm`), and `/new`, whose past-date
+  check must cover every candidate date.
 
 ### Stacked PRs
 
@@ -182,7 +198,8 @@ Done when Flow D passes as a Playwright test.
 
 - **Accessibility:** axe on every page, keyboard pass, and a screen-reader pass on Flow A, in light and dark modes.
 - **Speed:** dinner page under 50 KB compressed and usable within 2 s on throttled Slow 4G.
-- **PRD:** record the decisions above in `docs/prd.md`, and resolve its open questions.
+- **PRD:** the decisions above were recorded in `docs/prd.md` on Dec 1, 2026, and all open questions but group size
+  resolved. Record any later decisions, and settle group size before the pilot.
 - **Deploy:** deploys are manual (`npx wrangler deploy`, with remote migrations first). Optionally add a deploy job
   using a scoped Cloudflare API token.
 - **Pilot:** clear test data, run one real dinner fully in the app, then check the PRD's success metrics with the group.
