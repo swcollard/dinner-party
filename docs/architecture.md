@@ -1,8 +1,9 @@
 # Architecture
 
-How Dinner Club is put together: the objects it manages, how people are identified, who may do what, and
-which routes make things happen. For *what the product should do*, see [`prd.md`](prd.md). For this same route
-list with every form field spelled out, see [`openapi.yaml`](openapi.yaml).
+How Dinner Party is put together: the objects it manages, how people are identified, who may do what, and
+which routes make things happen. For *what the product should do*, see [`prd.md`](prd.md); for what is left to
+build, see [`plan.md`](plan.md), which supersedes the PRD where they differ. For this same route list with every form
+field spelled out, see [`openapi.yaml`](openapi.yaml).
 
 **Contents**
 
@@ -383,8 +384,8 @@ Two checks live outside `can()`:
 - `/profile` also requires `scope: full`, so one-dinner links never edit a profile (hosts can see those links).
 - `/members/*` has its own gate: strangers get the neutral 404, signed-in non-organizers get a `403` page.
 
-> **Differs from the PRD.** The PRD says only hosts and organizers create dinners. The code lets **any member** create
-> one and become its host. Only organizers may pick someone else. This is called out in `permissions.ts`.
+> **Any member can create a dinner** and becomes its host. Only organizers may pick someone else. The original PRD
+> said only hosts and organizers create dinners; it now matches the code. This is called out in `permissions.ts`.
 
 Defined in `permissions.ts` but with no route yet: `poll.vote`, `poll.confirm`, `menu.edit`, `dish.own`, `dish.assign`,
 `dish.any`, `seasons.manage`.
