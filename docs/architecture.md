@@ -26,8 +26,8 @@ list with every form field spelled out, see [`openapi.yaml`](openapi.yaml).
 ## 1. Shape of the app
 
 A **server-rendered** web app on Cloudflare Workers. There is no JSON API and no client-side framework: pages are
-HTML, changes are plain form posts that answer `303 See Other`, and the one script (`public/app.js`) only reveals
-Copy and Share buttons.
+HTML, changes are plain form posts that mostly answer `303 See Other`, and the one script (`public/app.js`) is
+progressive enhancement only: it reveals Copy and Share buttons and ticks the "Other" dietary box as you type.
 
 | Concern | Choice |
 | --- | --- |
@@ -152,7 +152,7 @@ What each object *means*:
 | Object | Meaning | Worth knowing |
 | --- | --- | --- |
 | **Group** (`group_settings`) | The single friend group. Exactly one row. | Created by `/setup`. No endpoint edits it afterwards. |
-| **Person** | Anyone who can act. `member` = core group with a personal link; `guest` = invited to one dinner. | Never hard-deleted. Removal sets `removed_at` and scrubs personal data (see [section 9](#9-data-lifecycle-and-privacy)). |
+| **Person** | Anyone who can act. `member` = core group with a personal link; `guest` = invited to one dinner. | Never hard-deleted. Removal sets `removed_at`, clears the phone and dietary needs, and keeps the name (see [section 9](#9-data-lifecycle-and-privacy)). |
 | **DietaryNeed** | One restriction on a person. Applies to every dinner they attend. | Saved by replacing the person's whole set. |
 | **Dinner** | One evening. | Always created `confirmed`, with a date. |
 | **Invitation** | "This person is on this dinner's guest list." One per `(dinner, person)`. | Holds the reply (`rsvp`) and the one-dinner link version. Members get one for every new dinner, and new members get one for every dinner that isn't past. |
@@ -238,7 +238,7 @@ signature = base64url( HMAC-SHA256( LINK_SECRET, "{kind}.{publicId}.{version}" )
 | Reach | Everything the member may do | One dinner, **never** the member's wider powers |
 | `publicId` is | `Person.public_id` | `Invitation.public_id` |
 | `version` is | `Person.link_version` | `{Person.link_version}-{Invitation.link_version}` |
-| Lifetime | ~400-day cookie | Cookie lasts until the link expires: 7 days after the dinner |
+| Lifetime | The link never expires. The cookie is ~400 days and is re-issued on every visit, so it slides. | Expires 7 days after the dinner's **start time** (not the end of its day). The cookie is capped to match. A dinner with no date never expires. |
 
 Over HTTPS, cookie names get a `__Host-` prefix. All cookies are `HttpOnly; SameSite=Lax; Path=/`.
 
@@ -250,7 +250,7 @@ Over HTTPS, cookie names get a `__Host-` prefix. All cookies are `HttpOnly; Same
 | Send invite → *Replace link* (`Invitation.link_version` +1) | unaffected | that one dies | that one dies |
 | Remove member (`removed_at`, version +1) | dies | die | n/a |
 | Remove guest from dinner | n/a | n/a | dies |
-| 7 days after the dinner | unaffected | die | die |
+| 7 days after the dinner's start time | unaffected | die | die |
 | Change `LINK_SECRET` | **all die** | **all die** | **all die** |
 
 ### Opening a link
@@ -323,7 +323,8 @@ flowchart TD
 **The neutral 404 is deliberate.** Unknown dinner, missing identity, missing permission, expired link, and `/setup` after
 setup all return the *identical* page, so a stranger or a link preview learns nothing. Treat a `404` as "not found
 *or* not allowed". Distinct `400/403/404/409` pages appear only once the caller is a known, legitimate person and the
-problem is something they can fix.
+problem is something they can fix. The one exception is `/setup`, which answers anonymous callers with `400` (bad
+form), `403` (wrong secret) or `503` (locked) until the group exists.
 
 Two helpers keep handlers short:
 
@@ -416,7 +417,9 @@ The host is always counted as coming: their reply can only be `yes`.
 
 ## 8. Route reference
 
-Every route in `src/routes/*`. **Reads** (`GET`) return HTML. **Writes** (`POST`) take form bodies and redirect (`303`).
+Every route in `src/routes/*`. **Reads** (`GET`) return HTML. **Writes** (`POST`) take form bodies and normally redirect
+(`303`). Exceptions are noted per route: a `200` confirmation page, `POST /forget` (a `404` neutral page), and the 4xx
+"Something needs fixing" pages.
 "Anyone" means the route does not need identity; the identity checks happen on the link token instead.
 
 ### Access
@@ -429,7 +432,7 @@ Every route in `src/routes/*`. **Reads** (`GET`) return HTML. **Writes** (`POST`
 | POST | `/k/{token}` | valid personal link | Confirms the switch. |
 | GET | `/i/{token}` | valid one-dinner link | Same as `/k/`, scoped to one dinner. |
 | POST | `/i/{token}` | valid one-dinner link | Confirms the switch. |
-| POST | `/forget` | anyone | Clears the personal cookie. |
+| POST | `/forget` | anyone | Clears the personal cookie and shows the neutral page with status **404** (not a redirect). |
 | POST | `/d/{id}/forget` | anyone | Drops the identity shown on a dinner page. |
 
 ### Dinners
@@ -449,7 +452,7 @@ Every route in `src/routes/*`. **Reads** (`GET`) return HTML. **Writes** (`POST`
 
 | Method | Path | Permission | What it does |
 | --- | --- | --- | --- |
-| POST | `/d/{id}/rsvp` | `rsvp.own` | Reply yes / maybe / no. Needs a confirmed dinner with replies open. |
+| POST | `/d/{id}/rsvp` | `rsvp.own` | Reply yes / maybe / no. Needs a confirmed dinner with replies open (else `409`). The same `409` applies to all three plus-one routes below. |
 | POST | `/d/{id}/plus-ones` | `rsvp.own`, members only | Add a plus-one (max 10, reply must be yes). |
 | POST | `/d/{id}/plus-ones/{attendee}/edit` | `rsvp.own` | Rename a plus-one or change their needs. |
 | POST | `/d/{id}/plus-ones/{attendee}/remove` | `rsvp.own` | Remove a plus-one. |
@@ -460,7 +463,7 @@ Every route in `src/routes/*`. **Reads** (`GET`) return HTML. **Writes** (`POST`
 | --- | --- | --- | --- |
 | GET | `/d/{id}/send` | `announce` | Group message, a one-dinner link per invitee, add-guest form. **Exposes working links and phone numbers.** |
 | POST | `/d/{id}/guests` | `announce` | Adds a guest (a `person` of kind `guest` plus an invitation). |
-| POST | `/d/{id}/guests/{invitation}/remove` | `announce` | Removes a guest and scrubs their data. |
+| POST | `/d/{id}/guests/{invitation}/remove` | `announce` | Removes a guest: clears their phone, deletes their dietary needs and seat, and ends their link. The name is kept. |
 | POST | `/d/{id}/invitations/{invitation}/reissue` | `announce` | Replaces one person's one-dinner link. |
 
 ### Profile and dietary needs
@@ -494,7 +497,9 @@ Plus `GET /styles.css` and `GET /app.js` from `public/`.
 
 ## 9. Data lifecycle and privacy
 
-**Removal never deletes the row.** It keeps the name so past dinners read correctly, and scrubs everything personal.
+**Removal never deletes the row.** It keeps the name so past dinners read correctly, and clears the phone number and
+dietary needs. It does **not** erase everything: a removed member's plus-ones keep their *names* in `attendees`
+(hidden from every page, but still in the database).
 
 | | Removing a **member** | Removing a **guest** |
 | --- | --- | --- |
@@ -504,6 +509,7 @@ Plus `GET /styles.css` and `GET /app.js` from `public/`.
 | `is_organizer` cleared | ✓ | n/a |
 | Dietary needs deleted | ✓ | ✓ |
 | Their plus-ones' needs blanked | ✓ | n/a |
+| Their plus-ones' **names** | **kept** (hidden) | n/a |
 | Their seat deleted | no (hidden by the `removed_at` filter) | ✓ |
 | Invitations kept | ✓ | ✓ |
 | Still counted in lists and headcounts | no | no |
@@ -511,8 +517,11 @@ Plus `GET /styles.css` and `GET /app.js` from `public/`.
 Who sees what:
 
 - **Phone numbers** appear on the organizer's Members page and inside the `sms:` links on a host's Send invite page.
-- **Dietary needs** are shown **by name to members** (including people on the waitlist) and as an **anonymous summary to
-  guests** ("vegan (2 people)"), and only for people holding a seat.
+- **Dietary needs** are shown **by name to members** (people on the waitlist included, marked "(waitlist)") and as an
+  **anonymous summary to guests** ("vegan (2 people)"). Only the guest view is limited to people holding a seat. Which
+  view you get depends on the person's `kind`, so a member on a one-dinner link still sees names.
+- **Names and replies** are not hidden from guests: the "Who's coming" lists (coming, waitlist, maybe, not coming, no
+  reply) show every invitee's name to everyone who can open the dinner page.
 - **Guests** cannot add plus-ones and cannot edit a profile. They can set their own needs on `/d/{id}/diet`.
 - **Names** among current members are unique ignoring case (a partial unique index), so nobody can pass as someone else.
 
@@ -546,14 +555,17 @@ Things that are easy to trip over, so they are written down.
 
 1. **`404` means "not found *or* not allowed".** Don't read meaning into it. Tests assert the page is byte-identical.
 2. **Every POST needs an `Origin` header** whose host matches. Scripts and `curl` must send one, or get `403`.
-3. **One-dinner links expire 7 days after the dinner**, and guests have no other way back in. A new invitation means
-   *Replace link* on Send invite.
+3. **One-dinner links expire 7 days after the dinner's start time, and *Replace link* does not extend that.** It only
+   revokes the old link; the new one has the same expiry. Once that moment passes no link works, guests have no other
+   way in, and only an organizer can still open Send invite (hosts lose `announce` on past dinners). An organizer moving
+   the dinner's date is what revives them.
 4. **A member's one-dinner link dies when the member's personal link is replaced**, because the token embeds
    `Person.link_version`.
 5. **Plus-ones are not people.** They have no link, no profile, and their needs live in `attendees.diet` (JSON).
 6. **Some mutations quietly do nothing** and still redirect: cancelling a dinner that isn't confirmed, editing or
-   removing a plus-one id that isn't yours, replacing a link for an unknown invitation. This is safe (every query is
-   scoped to the caller's own rows) but won't tell you it did nothing.
+   removing a plus-one id that isn't yours, replacing a link for an unknown invitation, or replacing a personal link
+   for an unknown, removed or guest id (`/members/{id}/reissue`; `organizer` and `remove` return a `404` page instead).
+   This is safe (every query is scoped to the caller's own rows) but won't tell you it did nothing.
 7. **Past dates:** `/new` rejects them for everyone. `/d/{id}/edit` allows them only for organizers, so a host can't
    lock themself out by typing a past date but an organizer can correct history.
 8. **Creating a dinner ignores `rsvpClosed`.** Replies always start open. Close them from the edit form.
@@ -563,3 +575,15 @@ Things that are easy to trip over, so they are written down.
     markers.
 11. **`/members` and Send invite are credential pages.** They render working links. Don't log, screenshot, or
     cache them; `observability` is off in `wrangler.jsonc` for the same reason (`/k` and `/i` URLs carry tokens).
+12. **Removing a member who is hosting leaves their dinners without a usable host.** `removeMember` has no host check, so
+    `dinners.host_id` keeps pointing at the removed person. They can no longer act, so only organizers can edit the
+    dinner or open Send invite, and the host's own seat drops out of the headcount (seats of removed people are
+    filtered). *From reading the code; not exercised in a test.* Reassign or cancel their dinners first.
+13. **"Not you?" does not always forget the identity shown.** On dinner pages it posts to `/d/{id}/forget` and drops
+    only the identity shown. The error page and the "Continue as…?" page pass no such path, so there the button posts to
+    `/forget`, which clears **only the personal cookie**. A guest on a one-dinner link who clicks it from, say, a
+    "replies are closed" page stays identified.
+14. **Two bindings fail late.** `SETUP_SECRET` is checked at setup, but `LINK_SECRET` is not: if it is shorter than 32
+    characters, signing a link throws, so `/members`, Send invite and link-opening return `500`. And
+    `PUBLIC_BASE_URL` is parsed on every POST for the origin check, so an unset or malformed value should make every
+    POST fail. *Both from reading the code; not exercised in a test.*

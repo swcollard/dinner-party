@@ -71,12 +71,13 @@ info:
     | Link | URL | Who | Reach | Revoked by |
     | --- | --- | --- | --- | --- |
     | Personal link | `/k/{token}` | Members only | Everything the member may do | Reissue (`Person.link_version`) |
-    | One-dinner link | `/i/{token}` | Members and guests | One dinner, as that person, and **never** the member's wider powers | Reissue (`Invitation.link_version`), member revocation, guest removal, or **7 days after the dinner** |
+    | One-dinner link | `/i/{token}` | Members and guests | One dinner, as that person, and **never** the member's wider powers | Reissue (`Invitation.link_version`), member revocation, guest removal, or **7 days after the dinner's start time** (replacing a link does not extend this) |
 
     Opening a link sets an HttpOnly, SameSite=Lax cookie: `dc` (personal) or `dc_{dinnerPublicId}`
-    (one-dinner; one cookie per dinner). Over HTTPS both get a `__Host-` prefix. Personal cookies last
-    ~400 days; one-dinner cookies last only as long as the link works. On `/d/{id}/...` pages a one-dinner
-    cookie for a *different* person overrides the personal cookie.
+    (one-dinner; one cookie per dinner). Over HTTPS both get a `__Host-` prefix. The personal link itself
+    never expires; its cookie lasts ~400 days and is re-issued on every visit. One-dinner cookies last only
+    as long as the link works. On `/d/{id}/...` pages a one-dinner cookie for a *different* person overrides
+    the personal cookie. Everywhere else (`/`, `/new`, `/profile`, `/members*`) only the personal cookie is read.
 
     **A browser that already knows someone else is asked before switching.** `GET /k/{token}` and
     `GET /i/{token}` change nothing in that case (link-preview bots fetch them); the confirmation page
@@ -88,7 +89,8 @@ info:
       unknown dinner, expired or tampered link, `/setup` after setup: all return the *identical*
       `404` "Open your personal link" page, so nothing about the group leaks. Treat `404` as
       "not found *or* not allowed". A few handlers return distinct 4xx pages once the caller is known to
-      be a legitimate member (`400`, `403`, `404`, `409`); those are documented per operation.
+      be a legitimate member (`400`, `403`, `404`, `409`); those are documented per operation. The one
+      exception is `/setup`, which answers anonymous callers with `400`, `403` or `503` until the group exists.
     * **CSRF:** every non-`GET`/`HEAD` request must carry an `Origin` header whose host matches the
       request host or `PUBLIC_BASE_URL`; otherwise `403` `Cross-site request blocked` (plain text).
       This is not repeated on each operation unless it is the only `403`.
@@ -115,7 +117,9 @@ info:
     | `profile.own` | yes (`/profile`, `/d/{id}/diet`) | same | same | **guests only**, on `/d/{id}/diet` |
     | `members.manage` | no | no | yes | no |
 
-    Except `dinner.view`, all of the above are **organizer-only once a dinner is past**.
+    Of the actions that are about a particular dinner, all except `dinner.view` are **organizer-only once
+    that dinner is past**. `dinner.create`, `dinner.chooseHost`, `members.manage` and `/profile` are not
+    about a dinner, so "past" does not apply to them.
 
     > **Differs from the PRD.** `docs/prd.md` says only hosts and organizers create dinners. The code lets
     > **any member** create one and become its host (see the comment in `permissions.ts`); only organizers
@@ -128,10 +132,12 @@ info:
 
     * Phone numbers are shown on the organizer's Members page and are embedded in the `sms:` links on a
       host's *Send invite* page. They are deleted when a member or guest is removed.
-    * Members see dietary needs by name. **Guests** see only an anonymous summary, and only for people
-      holding a seat.
+    * Members see dietary needs by name, waitlisted people included. **Guests** see only an anonymous
+      summary, and only for people holding a seat. The view follows the person's `kind`, so a member on a
+      one-dinner link still sees names. The "Who's coming" lists are not filtered: guests see every
+      invitee's name and reply.
     * Removing a member keeps their name (so history reads correctly) and deletes their phone, needs
-      and their plus-ones' needs.
+      and their plus-ones' needs. Their plus-ones' **names stay in the database**, hidden from every page.
 
 servers:
   - url: http://localhost:8787
@@ -267,8 +273,8 @@ paths:
       summary: Open a one-dinner link
       description: |
         Signs the browser in **for one dinner** as the invited person (member or guest). The cookie is
-        per dinner and lasts only until the link expires (7 days after the dinner; a dinner without a
-        date never expires).
+        per dinner and lasts only until the link expires (7 days after the dinner's **start time**; a dinner
+        without a date never expires).
       security: []
       x-reads: [Invitation, Person]
       responses:
@@ -304,6 +310,10 @@ paths:
       description: |
         Always clears the personal cookie. The response is the neutral page, with status `404` like every
         other "I don't know you" page.
+
+        This is also where "Not you?" posts from the error page and the "Continue as...?" page, which pass
+        no dinner path. It clears **only the personal cookie**, so a guest on a one-dinner link who clicks it
+        there stays identified. Dinner pages post to `/d/{id}/forget` instead.
       security: []
       responses:
         '403':
@@ -317,6 +327,8 @@ paths:
     get:
       tags: [Dinners]
       operationId: listDinners
+      security:
+        - personalLink: []
       summary: Upcoming dinners
       description: |
         Home page. Lists every dinner that is not past (including cancelled ones, marked), earliest first
@@ -333,6 +345,8 @@ paths:
     get:
       tags: [Dinners]
       operationId: showNewDinner
+      security:
+        - personalLink: []
       summary: New dinner form
       description: |
         Organizers get a host picker listing all members; everyone else can only host themself.
@@ -346,6 +360,8 @@ paths:
     post:
       tags: [Dinners]
       operationId: createDinner
+      security:
+        - personalLink: []
       summary: Create a dinner
       description: |
         Creates a **`confirmed`** dinner and, in one transaction:
@@ -745,7 +761,8 @@ paths:
       summary: Replace someone's one-dinner link
       description: |
         Bumps `Invitation.link_version`, so the old `/i/{token}` stops working and a new one appears on the
-        Send invite page. Redirects even if the invitation id matches nothing.
+        Send invite page. Redirects even if the invitation id matches nothing. It does **not** extend the
+        link's expiry (7 days after the dinner's start time).
       x-permission: announce
       x-writes: [Invitation]
       responses:
@@ -762,6 +779,8 @@ paths:
     get:
       tags: [Profile and dietary needs]
       operationId: showProfile
+      security:
+        - personalLink: []
       summary: Your profile
       description: |
         Name, phone, text opt-out, and dietary needs, which apply to every dinner. **Personal link only**:
@@ -776,6 +795,8 @@ paths:
     post:
       tags: [Profile and dietary needs]
       operationId: saveProfile
+      security:
+        - personalLink: []
       summary: Save your profile
       description: |
         Updates the person's name, phone and `texts_opt_out`, and **replaces** their dietary needs with the
@@ -856,7 +877,8 @@ paths:
       description: |
         A snapshot of the dinner as one `VEVENT` (UID `{dinnerPublicId}@dinner-club`, 3 hours long since
         dinners have no end time). Only `confirmed` dinners with a date have one. The dinner page also
-        links to Google Calendar's "add event" URL, which is built client-side from the same data.
+        links to Google Calendar's "add event" URL, which the server builds and renders into the page
+        from the same data.
         Calendar entries are **not updated** if the dinner later moves or is cancelled.
       x-permission: dinner.view
       x-reads: [Dinner]
@@ -883,6 +905,8 @@ paths:
     get:
       tags: [Members]
       operationId: listMembers
+      security:
+        - personalLink: []
       summary: Members page
       description: |
         Every current member with their phone number, a signed **personal link** to copy or text, and
@@ -904,6 +928,8 @@ paths:
     post:
       tags: [Members]
       operationId: addMember
+      security:
+        - personalLink: []
       summary: Add a member
       description: |
         Creates a `Person` (`kind = member`) and an `Invitation` to **every dinner that is not past**
@@ -941,11 +967,14 @@ paths:
     post:
       tags: [Members]
       operationId: reissueMemberLink
+      security:
+        - personalLink: []
       summary: Replace a member's personal link
       description: |
         Bumps `Person.link_version`. The old `/k/{token}` link, that person's sessions, **and every
         one-dinner link issued for them** stop working. If an organizer replaces their own link they stay
-        signed in (their cookie is refreshed).
+        signed in (their cookie is refreshed). An unknown, removed or guest id silently redirects (the
+        `organizer` and `remove` routes return a `404` page for those instead).
       x-permission: members.manage
       x-writes: [Person]
       responses:
@@ -963,6 +992,8 @@ paths:
     post:
       tags: [Members]
       operationId: setOrganizer
+      security:
+        - personalLink: []
       summary: Make or remove an organizer
       description: Refuses to leave the group with no organizer.
       x-permission: members.manage
@@ -994,12 +1025,17 @@ paths:
     post:
       tags: [Members]
       operationId: removeMember
+      security:
+        - personalLink: []
       summary: Remove a member from the group
       description: |
         Soft-removes: sets `removed_at`, clears `is_organizer` and phone, bumps `link_version` (all their
         links die), deletes their dietary needs and blanks their plus-ones' needs. The **name is kept** so
         past dinners still read correctly, and their invitations and seats stay in the database (hidden from
-        lists and headcounts). Refuses to remove the last organizer.
+        lists and headcounts). Their plus-ones' names also stay, hidden. Refuses to remove the last organizer.
+
+        There is no check for dinners they host: those dinners keep pointing at the removed person, so only
+        organizers can then edit them or open Send invite, and the host's seat drops out of the headcount.
       x-permission: members.manage
       x-writes: [Person, DietaryNeed, Attendee]
       responses:
@@ -1223,7 +1259,8 @@ components:
       description: |
         Everyone who can act in the app: **members** (the core group, who have a personal link) and
         **guests** (invited to one dinner; one-dinner link only). Never hard-deleted: removal sets
-        `removed_at` and scrubs personal data, so past dinners still read correctly.
+        `removed_at` and clears the phone number and dietary needs, so past dinners still read correctly. The
+        name is kept (and so are a removed member's plus-ones' names, hidden).
 
         Two current members cannot share a name, ignoring case (a unique index on `lower(name)` where
         `kind = member` and not removed).
@@ -1477,7 +1514,8 @@ components:
 
         Visibility rules: the RSVP panel appears only if the viewer has an `Invitation` and the dinner is
         not past. Members see dietary needs by name (waitlisted people included). Guests see only an
-        anonymous summary ("vegan (2 people)") for people holding a seat.
+        anonymous summary ("vegan (2 people)") for people holding a seat, but, like members, they see every
+        invitee's name and reply in the who's-coming lists.
       required: [dinner, host_name, viewer, seated, waitlist, no_reply]
       properties:
         dinner:
