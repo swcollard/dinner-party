@@ -76,7 +76,7 @@ flowchart LR
 
 ## 2. Data model
 
-Schema source: `migrations/0001_init.sql`, `0002_unique_member_names.sql`. All timestamps are **UTC milliseconds**.
+Schema source: `migrations/0001_init.sql`, `0002_unique_member_names.sql`, `0003_whatsapp_and_join_link.sql`. All timestamps are **UTC milliseconds**.
 Booleans are `0`/`1`. Clients never see integer ids; URLs use a 22-character random `public_id`. The one exception
 is `attendees.id`, which appears in plus-one URLs.
 
@@ -89,6 +89,7 @@ erDiagram
         text name
         text time_zone "IANA zone"
         text default_courses "JSON, not used yet"
+        text join_code "group invite link, null when off"
     }
     people {
         int id PK
@@ -98,6 +99,7 @@ erDiagram
         text phone "E.164, cleared on removal"
         int is_organizer
         int texts_opt_out
+        int has_whatsapp "message on WhatsApp first"
         int link_version "bump to revoke links"
         int removed_at "soft delete"
     }
@@ -151,8 +153,8 @@ What each object *means*:
 
 | Object | Meaning | Worth knowing |
 | --- | --- | --- |
-| **Group** (`group_settings`) | The single friend group. Exactly one row. | Created by `/setup`. No endpoint edits it afterwards. |
-| **Person** | Anyone who can act. `member` = core group with a personal link; `guest` = invited to one dinner. | Never hard-deleted. Removal sets `removed_at` and scrubs personal data (see [section 9](#9-data-lifecycle-and-privacy)). |
+| **Group** (`group_settings`) | The single friend group. Exactly one row. | Created by `/setup`. Afterwards only `join_code` changes, from Members. |
+| **Person** | Anyone who can act. `member` = core group with a personal link; `guest` = invited to one dinner. | A guest who joins with the group invite link becomes a member, keeping the same row. Never hard-deleted. Removal sets `removed_at` and scrubs personal data (see [section 9](#9-data-lifecycle-and-privacy)). |
 | **DietaryNeed** | One restriction on a person. Applies to every dinner they attend. | Saved by replacing the person's whole set. |
 | **Dinner** | One evening. | Always created `confirmed`, with a date. |
 | **Invitation** | "This person is on this dinner's guest list." One per `(dinner, person)`. | Holds the reply (`rsvp`) and the one-dinner link version. Members get one for every new dinner, and new members get one for every dinner that isn't past. |
@@ -279,6 +281,24 @@ sequenceDiagram
 ```
 
 `/i/{token}` works the same way, redirects to `/d/{dinnerPublicId}`, and also checks the 7-day expiry.
+
+### The group invite link
+
+`/j/{code}` is the one link that creates people. `code` is a random 22-character value stored in
+`group_settings.join_code` (not an HMAC token), compared in constant time. Organizers create, replace or clear it on
+Members; replacing or clearing it is the only way to revoke it. `GET` only shows a form, so link previews add nobody.
+
+Who the browser already is decides what a `POST` does, so nobody ends up in the group twice:
+
+| Browser holds | Result |
+| --- | --- |
+| Nothing (or only dead cookies) | A new member, invited to every dinner that isn't past. |
+| One guest's one-dinner cookies | That guest **becomes a member** (same `people` row, so RSVPs, seats and needs carry over), is invited to the upcoming dinners they weren't on, and the one-dinner cookies are dropped. |
+| A valid personal cookie | "You're already in" page. Nothing changes. |
+| A member's one-dinner cookie, or cookies for several people | "Open this link in a private window" page (`409` on `POST`). Nothing changes. |
+
+On success the response itself (not a redirect) shows the new personal link once, so it can't be reopened later from
+a borrowed phone. Removing a member does not stop them rejoining while the code is unchanged.
 
 ### Which identity wins
 
@@ -429,6 +449,8 @@ Every route in `src/routes/*`. **Reads** (`GET`) return HTML. **Writes** (`POST`
 | POST | `/k/{token}` | valid personal link | Confirms the switch. |
 | GET | `/i/{token}` | valid one-dinner link | Same as `/k/`, scoped to one dinner. |
 | POST | `/i/{token}` | valid one-dinner link | Confirms the switch. |
+| GET | `/j/{code}` | current group invite code | Join form, prefilled for a guest. Or an "already in" / "private window" page. |
+| POST | `/j/{code}` | current group invite code | Adds a member or promotes the guest, signs them in and shows their personal link once (`200`). |
 | POST | `/forget` | anyone | Clears the personal cookie. |
 | POST | `/d/{id}/forget` | anyone | Drops the identity shown on a dinner page. |
 
@@ -458,7 +480,7 @@ Every route in `src/routes/*`. **Reads** (`GET`) return HTML. **Writes** (`POST`
 
 | Method | Path | Permission | What it does |
 | --- | --- | --- | --- |
-| GET | `/d/{id}/send` | `announce` | Group message, a one-dinner link per invitee, add-guest form. **Exposes working links and phone numbers.** |
+| GET | `/d/{id}/send` | `announce` | Group message, a one-dinner link per invitee (WhatsApp first for people who have it), add-guest form. **Exposes working links and phone numbers.** |
 | POST | `/d/{id}/guests` | `announce` | Adds a guest (a `person` of kind `guest` plus an invitation). |
 | POST | `/d/{id}/guests/{invitation}/remove` | `announce` | Removes a guest and scrubs their data. |
 | POST | `/d/{id}/invitations/{invitation}/reissue` | `announce` | Replaces one person's one-dinner link. |
@@ -467,7 +489,7 @@ Every route in `src/routes/*`. **Reads** (`GET`) return HTML. **Writes** (`POST`
 
 | Method | Path | Permission | What it does |
 | --- | --- | --- | --- |
-| GET | `/profile` | `profile.own`, personal link only | Name, phone, text opt-out, dietary needs. |
+| GET | `/profile` | `profile.own`, personal link only | Name, phone, WhatsApp, text opt-out, dietary needs. |
 | POST | `/profile` | `profile.own`, personal link only | Saves them; needs are replaced wholesale. |
 | GET | `/d/{id}/diet` | `profile.own` | Dietary needs form, for guests who have no profile. |
 | POST | `/d/{id}/diet` | `profile.own` | Saves needs only. |
@@ -482,8 +504,10 @@ Every route in `src/routes/*`. **Reads** (`GET`) return HTML. **Writes** (`POST`
 
 | Method | Path | Permission | What it does |
 | --- | --- | --- | --- |
-| GET | `/members` | `members.manage` | Everyone with phone and personal link. **Exposes working links for the whole group.** |
+| GET | `/members` | `members.manage` | Group invite link, then everyone with phone and personal link. **Exposes working links for the whole group.** |
 | POST | `/members` | `members.manage` | Adds a member and invites them to every dinner that isn't past. |
+| POST | `/members/join-link` | `members.manage` | `on=1` creates or replaces the group invite code; `on=0` turns it off. |
+| POST | `/members/{id}/whatsapp` | `members.manage` | Sets or clears `has_whatsapp`. |
 | POST | `/members/{id}/reissue` | `members.manage` | Replaces a personal link. Also ends that person's one-dinner links. |
 | POST | `/members/{id}/organizer` | `members.manage` | Grants or removes organizer. Refuses to leave none. |
 | POST | `/members/{id}/remove` | `members.manage` | Soft-removes a member. Refuses to remove the last organizer. |
@@ -510,7 +534,11 @@ Plus `GET /styles.css` and `GET /app.js` from `public/`.
 
 Who sees what:
 
-- **Phone numbers** appear on the organizer's Members page and inside the `sms:` links on a host's Send invite page.
+- **Phone numbers** appear on the organizer's Members page and inside the `sms:` and `wa.me` links on a host's Send
+  invite page. People who join with the group invite link are invited to every upcoming dinner, so every upcoming host
+  sees their number; the join form says so.
+- **WhatsApp:** a browser can't tell whether someone has WhatsApp, so `has_whatsapp` is self-reported (profile, join
+  form) or set by an organizer. It only changes which button comes first; Text stays as a fallback.
 - **Dietary needs** are shown **by name to members** (including people on the waitlist) and as an **anonymous summary to
   guests** ("vegan (2 people)"), and only for people holding a seat.
 - **Guests** cannot add plus-ones and cannot edit a profile. They can set their own needs on `/d/{id}/diet`.
@@ -525,7 +553,8 @@ Time: dates are stored as UTC milliseconds. Forms use local `datetime-local` tex
 
 | Area | PRD | State | Where it stops |
 | --- | --- | --- | --- |
-| Personal and one-dinner links | v1 | **Built** | Link is texted by the organizer manually. The app sends nothing. |
+| Personal and one-dinner links | v1 | **Built** | Link is texted or WhatsApped by the organizer manually. The app sends nothing. |
+| Group invite link | not in PRD | **Built** | No expiry or join limit; revoke by replacing it. No approval step. |
 | Fixed-date dinners, edit, cancel | v1 | **Built** | |
 | RSVP, plus-ones, capacity, waitlist | v1 | **Built** | The page lists who is coming, waiting, maybe, no and not yet replied, but there are no nudge texts. |
 | Dietary needs | v1 | **Built** | Not yet checked against dishes. |
@@ -561,5 +590,7 @@ Things that are easy to trip over, so they are written down.
    person_id)`, the member-name index, and (planned) `dishes.slot_id UNIQUE`. `db.batch` makes multi-step writes atomic.
 10. **Editing or cancelling sends nothing yet.** People who already said yes are not told. See the `TODO(milestone 5)`
     markers.
-11. **`/members` and Send invite are credential pages.** They render working links. Don't log, screenshot, or
-    cache them; `observability` is off in `wrangler.jsonc` for the same reason (`/k` and `/i` URLs carry tokens).
+11. **The group invite link is a standing credential.** Anyone holding it can join, including a removed member or
+    someone it was forwarded to, until an organizer replaces it.
+12. **`/members` and Send invite are credential pages.** They render working links. Don't log, screenshot, or
+    cache them; `observability` is off in `wrangler.jsonc` for the same reason (`/k`, `/i` and `/j` URLs carry tokens).

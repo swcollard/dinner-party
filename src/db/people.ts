@@ -53,34 +53,57 @@ export async function listMembers(db: D1Database): Promise<Person[]> {
   return results;
 }
 
-/**
- * New members join dinners that aren't past, including cancelled ones, which the host may bring back.
- * Returns the new member's public id.
- */
-export async function addMember(
-  db: D1Database,
-  member: { name: string; phone: string; hasWhatsapp: boolean },
-  timeZone: string,
-): Promise<string> {
-  const publicId = randomId();
+export type NewMember = { name: string; phone: string; hasWhatsapp: boolean };
+
+/** Members are invited to dinners that aren't past, including cancelled ones, which the host may bring back. */
+async function upcomingDinnerIds(db: D1Database, timeZone: string): Promise<number[]> {
   const { results } = await db
     .prepare("SELECT id, starts_at FROM dinners")
     .all<{ id: number; starts_at: number | null }>();
+  return results.filter((dinner) => !isPast(dinner.starts_at, timeZone)).map((dinner) => dinner.id);
+}
+
+/** Returns the new member's public id. */
+export async function addMember(db: D1Database, member: NewMember, timeZone: string): Promise<string> {
+  const publicId = randomId();
+  const dinnerIds = await upcomingDinnerIds(db, timeZone);
   await db.batch([
     db
       .prepare("INSERT INTO people (public_id, kind, name, phone, has_whatsapp) VALUES (?, 'member', ?, ?, ?)")
       .bind(publicId, member.name, member.phone, member.hasWhatsapp ? 1 : 0),
-    ...results
-      .filter((dinner) => !isPast(dinner.starts_at, timeZone))
-      .map((dinner) =>
-        db
-          .prepare(
-            "INSERT INTO invitations (public_id, dinner_id, person_id) SELECT ?, ?, id FROM people WHERE public_id = ?",
-          )
-          .bind(randomId(), dinner.id, publicId),
-      ),
+    ...dinnerIds.map((dinnerId) =>
+      db
+        .prepare("INSERT INTO invitations (public_id, dinner_id, person_id) SELECT ?, ?, id FROM people WHERE public_id = ?")
+        .bind(randomId(), dinnerId, publicId),
+    ),
   ]);
   return publicId;
+}
+
+/**
+ * Turns a guest into a member, keeping their RSVPs and dietary needs, and invites them to the upcoming
+ * dinners they aren't on yet. Returns false if they're no longer a current guest.
+ */
+export async function promoteGuest(db: D1Database, publicId: string, member: NewMember, timeZone: string): Promise<boolean> {
+  const dinnerIds = await upcomingDinnerIds(db, timeZone);
+  // The inserts look for the person already promoted, so they run only if the update did.
+  const [result] = await db.batch([
+    db
+      .prepare(
+        `UPDATE people SET kind = 'member', name = ?, phone = ?, has_whatsapp = ?
+         WHERE public_id = ? AND kind = 'guest' AND removed_at IS NULL`,
+      )
+      .bind(member.name, member.phone, member.hasWhatsapp ? 1 : 0, publicId),
+    ...dinnerIds.map((dinnerId) =>
+      db
+        .prepare(
+          `INSERT OR IGNORE INTO invitations (public_id, dinner_id, person_id)
+           SELECT ?, ?, id FROM people WHERE public_id = ? AND kind = 'member' AND removed_at IS NULL`,
+        )
+        .bind(randomId(), dinnerId, publicId),
+    ),
+  ]);
+  return result!.meta.changes > 0;
 }
 
 export async function setHasWhatsapp(db: D1Database, publicId: string, on: boolean): Promise<void> {

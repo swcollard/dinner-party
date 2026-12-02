@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BASE, bindings, Browser, links, seed } from "./helpers";
+import { BASE, bindings, Browser, links, personId, seed } from "./helpers";
 
 async function joinLink(organizer: Browser): Promise<string> {
   await organizer.post("/members/join-link", { on: "1" });
@@ -28,12 +28,12 @@ describe("group invite link", () => {
     expect(await bindings.DB.prepare("SELECT COUNT(*) AS n FROM people WHERE name = 'Cy'").first("n")).toBe(0);
 
     const joined = await cy.post(path, join);
-    expect(joined.status).toBe(303);
-    expect(joined.headers.get("Location")).toBe("/welcome");
-    const welcome = await cy.get("/welcome");
-    expect(welcome.body).toContain("You&#39;re in, Cy");
-    expect(welcome.body).toMatch(new RegExp(`value="${BASE}/k/`));
+    expect(joined.status).toBe(200);
+    expect(joined.body).toContain("You&#39;re in, Cy");
+    expect(joined.body).toMatch(new RegExp(`value="${BASE}/k/`));
     expect((await cy.get(dinner)).body).toContain("You&#39;re Cy");
+    // The personal link is shown once, not on a page anyone holding the phone can reopen.
+    expect((await cy.get("/welcome")).status).toBe(404);
 
     const cyRow = await bindings.DB.prepare("SELECT kind, phone, has_whatsapp, is_organizer FROM people WHERE name = 'Cy'").first();
     expect(cyRow).toEqual({ kind: "member", phone: "+15125550103", has_whatsapp: 1, is_organizer: 0 });
@@ -47,6 +47,59 @@ describe("group invite link", () => {
     const taken = await new Browser().post(path, { ...join, name: "bo" });
     expect(taken.status).toBe(409);
     expect(taken.body).toContain("ask an organizer to send your link again");
+  });
+
+  it("turns a guest into a member, keeping their RSVP instead of adding them twice", async () => {
+    const { sam, ana, dinner } = await seed();
+    await ana.post(`${dinner}/guests`, { name: "Cy", phone: "" });
+    const cyLink = (await links(ana, `${dinner}/send`, "i"))[1]!;
+    const cy = new Browser();
+    await cy.get(cyLink);
+    await cy.post(`${dinner}/rsvp`, { rsvp: "yes" });
+    const path = await joinLink(sam);
+
+    const form = await cy.get(path);
+    expect(form.body).toContain("You&#39;re invited to a dinner as Cy");
+    expect(form.body).toContain('value="Cy"');
+    expect((await cy.post(path, { ...join, name: "Cy Young" })).status).toBe(200);
+
+    const people = await bindings.DB.prepare("SELECT kind, name FROM people WHERE name LIKE 'Cy%'").all();
+    expect(people.results).toEqual([{ kind: "member", name: "Cy Young" }]);
+    const seats = await bindings.DB.prepare(
+      "SELECT COUNT(*) AS n FROM attendees a JOIN people p ON p.id = a.person_id WHERE p.name = 'Cy Young'",
+    ).first("n");
+    expect(seats).toBe(1);
+    // The one-dinner cookie is dropped; the personal one covers the dinner as a full member.
+    expect([...cy.cookies.keys()].filter((name) => name.includes("dc_"))).toEqual([]);
+    const page = (await cy.get(dinner)).body;
+    expect(page).toContain("You&#39;re Cy Young");
+    expect(page).toContain('href="/profile"');
+  });
+
+  it("sends someone holding a member's one-dinner link to a private window", async () => {
+    const { sam, ana, dinner } = await seed();
+    const [boInvite] = await links(ana, `${dinner}/send`, "i");
+    const browser = new Browser();
+    await browser.get(boInvite!);
+    const path = await joinLink(sam);
+    expect((await browser.get(path)).body).toContain("Bo&#39;s dinner invite");
+    expect((await browser.post(path, join)).status).toBe(409);
+    expect(await bindings.DB.prepare("SELECT COUNT(*) AS n FROM people WHERE name = 'Cy'").first("n")).toBe(0);
+  });
+
+  it("refuses to guess between several people's invites", async () => {
+    const { sam, ana, dinner } = await seed();
+    const tacos = (await ana.post("/new", {
+      host: await personId("Ana"), title: "Taco night", startsAt: "2099-03-07T18:30", location: "", note: "", capacity: "",
+    })).headers.get("Location")!;
+    await ana.post(`${dinner}/guests`, { name: "Cy", phone: "" });
+    await ana.post(`${tacos}/guests`, { name: "Di", phone: "" });
+    const browser = new Browser();
+    await browser.get((await links(ana, `${dinner}/send`, "i"))[1]!);
+    await browser.get((await links(ana, `${tacos}/send`, "i"))[1]!);
+    const path = await joinLink(sam);
+    expect((await browser.get(path)).body).toContain("more than one person");
+    expect((await browser.post(path, join)).status).toBe(409);
   });
 
   it("doesn't add someone this browser already knows", async () => {
