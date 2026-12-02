@@ -14,7 +14,7 @@ const event = {
 describe("calendar", () => {
   it("escapes text, keeps UTC times and a stable id", () => {
     const ics = icsFile(event, 0);
-    expect(ics).toContain("UID:abc@dinner-club\r\n");
+    expect(ics).toContain("UID:abc@dinner-party\r\n");
     expect(ics).toContain("DTSTART:20270207T003000Z\r\nDTEND:20270207T033000Z");
     expect(ics).toContain(["SUMMARY:Soup", "; stew", ", & more"].join("\\"));
     const backslash = "\\";

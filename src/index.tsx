@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { loadActor } from "./auth/session";
 import { access } from "./routes/access";
+import { requireConfig } from "./routes/config";
 import { calendar } from "./routes/calendar";
 import { dinners } from "./routes/dinners";
 import { neutral, sameOriginPosts, securityHeaders } from "./routes/http";
@@ -11,7 +12,7 @@ import type { AppEnv } from "./types";
 
 const app = new Hono<AppEnv>();
 
-app.use(securityHeaders, sameOriginPosts, loadActor);
+app.use(securityHeaders, requireConfig, sameOriginPosts, loadActor);
 app.route("/", access);
 app.route("/members", members);
 app.route("/", dinners);
