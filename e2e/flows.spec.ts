@@ -162,6 +162,27 @@ test("opening someone else's link asks first", async ({ browser }) => {
   await expect(bo.getByText("You're Bo")).toBeVisible();
 });
 
+test("someone joins from the group invite link", async ({ browser }) => {
+  await organizer.goto("/members");
+  await organizer.getByRole("button", { name: "Create group invite link" }).click();
+  await expectGoodPage(organizer);
+  const joinLink = await organizer.getByLabel("Group invite link").inputValue();
+  const cy = await newPerson(browser, joinLink);
+  await expect(cy.getByRole("heading", { level: 1 })).toHaveText("Join Supper Club");
+  await expectGoodPage(cy);
+  await cy.getByLabel("Your name").fill("Cy");
+  await cy.getByLabel("Your phone").fill("5125550103");
+  await cy.getByLabel("Message me on WhatsApp").check();
+  await cy.getByRole("button", { name: "Join" }).click();
+  await expect(cy.getByRole("heading", { level: 1 })).toHaveText("You're in, Cy");
+  await expectGoodPage(cy);
+  await cy.getByRole("link", { name: "See dinners" }).click();
+  await expect(cy.getByText("Soup night")).toBeVisible();
+  await organizer.reload();
+  const card = organizer.getByRole("listitem").filter({ has: organizer.getByRole("heading", { name: "Cy" }) });
+  await expect(card.getByRole("link", { name: "WhatsApp link" })).toHaveAttribute("href", /^https:\/\/wa\.me\/15125550103\?text=/);
+});
+
 test("a stranger sees nothing", async ({ browser }) => {
   const stranger = await newPerson(browser, dinnerUrl);
   await expect(stranger.getByRole("heading")).toHaveText("Open your personal link");

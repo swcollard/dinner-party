@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { can } from "../src/auth/permissions";
-import { normalizePhone, smsUri } from "../src/domain/messages";
+import { normalizePhone, smsUri, whatsappUri } from "../src/domain/messages";
 import { isPast, localToUtc } from "../src/domain/time";
 import type { Actor, Person } from "../src/types";
 
 const person = (id: number, extra: Partial<Person> = {}): Person => ({
   id, public_id: `p${id}`, kind: "member", name: `P${id}`, phone: null,
-  is_organizer: 0, texts_opt_out: 0, link_version: 1, removed_at: null, ...extra,
+  is_organizer: 0, texts_opt_out: 0, has_whatsapp: 0, link_version: 1, removed_at: null, ...extra,
 });
 
 describe("time", () => {
@@ -37,6 +37,10 @@ describe("messages", () => {
   it("addresses groups per platform and encodes the body", () => {
     expect(smsUri(["+1", "+2"], "a&b", "iPhone")).toBe("sms:/open?addresses=+1,+2&body=a%26b");
     expect(smsUri(["+1", "+2"], "a&b", "Android")).toBe("sms:+1,+2?&body=a%26b");
+  });
+  it("opens WhatsApp at a person's chat, or lets the sender pick one", () => {
+    expect(whatsappUri("a&b", "+15125550100")).toBe("https://wa.me/15125550100?text=a%26b");
+    expect(whatsappUri("a&b")).toBe("https://wa.me/?text=a%26b");
   });
 });
 

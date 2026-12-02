@@ -16,6 +16,8 @@ export function smsUri(phones: string[], body: string, userAgent = ""): string {
   return `sms:${phones.join(",")}?&body=${text}`;
 }
 
-export function whatsappUri(body: string): string {
-  return `https://wa.me/?text=${encodeURIComponent(body)}`;
+/** With a phone number, opens a chat with that person; without one, WhatsApp asks which chat to send to. */
+export function whatsappUri(body: string, phone?: string): string {
+  const to = phone ? phone.replace(/\D/g, "") : "";
+  return `https://wa.me/${to}?text=${encodeURIComponent(body)}`;
 }
