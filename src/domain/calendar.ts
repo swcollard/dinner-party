@@ -38,7 +38,7 @@ export function icsFile(event: CalendarEvent, now = Date.now()): string {
   return [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//Dinner Club//EN",
+    "PRODID:-//Dinner Party//EN",
     "METHOD:PUBLISH",
     "BEGIN:VEVENT",
     `UID:${event.uid}@dinner-party`,

@@ -37,7 +37,7 @@ members.get("/", async (c) => {
   const settings = await getSettings(c.env.DB);
   if (!settings) return neutral(c);
   const joinLink = settings.join_code && absoluteUrl(c, `/j/${settings.join_code}`);
-  const joinMessage = joinLink && `Join ${settings.name} on Dinner Club to see and RSVP to our dinners: ${joinLink}`;
+  const joinMessage = joinLink && `Join ${settings.name} on Dinner Party to see and RSVP to our dinners: ${joinLink}`;
   const people = await Promise.all(
     (await listMembers(c.env.DB)).map(async (person) => ({
       person,
@@ -88,7 +88,7 @@ members.get("/", async (c) => {
       <p>Send each person their own link once. Anyone who opens it acts as them.</p>
       <ul class="cards">
         {people.map(({ person, link }) => {
-          const message = `Hi ${person.name}, here's your Dinner Club link: ${link}`;
+          const message = `Hi ${person.name}, here's your Dinner Party link: ${link}`;
           const path = `/members/${person.public_id}`;
           return (
             <li>

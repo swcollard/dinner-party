@@ -1,8 +1,9 @@
 # Architecture
 
-How Dinner Club is put together: the objects it manages, how people are identified, who may do what, and
-which routes make things happen. For *what the product should do*, see [`prd.md`](prd.md). For this same route
-list with every form field spelled out, see [`openapi.yaml`](openapi.yaml).
+How Dinner Party is put together: the objects it manages, how people are identified, who may do what, and
+which routes make things happen. For *what the product should do*, see [`prd.md`](prd.md); for what is left to
+build, see [`plan.md`](plan.md), which supersedes the PRD where they differ. For this same route list with every form
+field spelled out, see [`openapi.yaml`](openapi.yaml).
 
 **Contents**
 
@@ -403,8 +404,8 @@ Two checks live outside `can()`:
 - `/profile` also requires `scope: full`, so one-dinner links never edit a profile (hosts can see those links).
 - `/members/*` has its own gate: strangers get the neutral 404, signed-in non-organizers get a `403` page.
 
-> **Differs from the PRD.** The PRD says only hosts and organizers create dinners. The code lets **any member** create
-> one and become its host. Only organizers may pick someone else. This is called out in `permissions.ts`.
+> **Any member can create a dinner** and becomes its host. Only organizers may pick someone else. The original PRD
+> said only hosts and organizers create dinners; it now matches the code. This is called out in `permissions.ts`.
 
 Defined in `permissions.ts` but with no route yet: `poll.vote`, `poll.confirm`, `menu.edit`, `dish.own`, `dish.assign`,
 `dish.any`, `seasons.manage`.
@@ -554,7 +555,7 @@ Time: dates are stored as UTC milliseconds. Forms use local `datetime-local` tex
 | Area | PRD | State | Where it stops |
 | --- | --- | --- | --- |
 | Personal and one-dinner links | v1 | **Built** | Link is texted or WhatsApped by the organizer manually. The app sends nothing. |
-| Group invite link | not in PRD | **Built** | No expiry or join limit; revoke by replacing it. No approval step. |
+| Group invite link | v1 (added Dec 2026) | **Built** | No expiry or join limit; revoke by replacing it. No approval step. |
 | Fixed-date dinners, edit, cancel | v1 | **Built** | |
 | RSVP, plus-ones, capacity, waitlist | v1 | **Built** | The page lists who is coming, waiting, maybe, no and not yet replied, but there are no nudge texts. |
 | Dietary needs | v1 | **Built** | Not yet checked against dishes. |

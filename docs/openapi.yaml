@@ -1,7 +1,7 @@
 openapi: 3.1.0
 
 info:
-  title: Dinner Club
+  title: Dinner Party
   version: 0.1.0
   summary: One friend group planning dinner parties, with no accounts and no passwords.
   license:
@@ -10,7 +10,7 @@ info:
   description: |
     ## Read this first: this is not a JSON API
 
-    Dinner Club is a **server-rendered web app** (Hono + JSX on Cloudflare Workers, D1/SQLite).
+    Dinner Party is a **server-rendered web app** (Hono + JSX on Cloudflare Workers, D1/SQLite).
     There is no JSON API. Concretely:
 
     * **Reads** (`GET`) return `text/html` pages. The only non-HTML read is the `.ics` calendar file.
@@ -143,7 +143,7 @@ servers:
     description: Deployed Worker. Must equal the `PUBLIC_BASE_URL` binding.
     variables:
       publicBaseUrl:
-        default: https://dinner-club.example.workers.dev
+        default: https://dinner-party.example.workers.dev
 
 tags:
   - name: Setup and access
@@ -917,7 +917,7 @@ paths:
       operationId: downloadCalendarEvent
       summary: Download an iCalendar event
       description: |
-        A snapshot of the dinner as one `VEVENT` (UID `{dinnerPublicId}@dinner-club`, 3 hours long since
+        A snapshot of the dinner as one `VEVENT` (UID `{dinnerPublicId}@dinner-party`, 3 hours long since
         dinners have no end time). Only `confirmed` dinners with a date have one. The dinner page also
         links to Google Calendar's "add event" URL, which is built client-side from the same data.
         Calendar entries are **not updated** if the dinner later moves or is cancelled.
