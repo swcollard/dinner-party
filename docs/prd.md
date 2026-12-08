@@ -1,10 +1,10 @@
 # Dinner Party App: Product Requirements Document
 
-Nov 23, 2026 · @swcollard · Revised Dec 1, 2026
+Nov 23, 2026 · @swcollard · Revised Dec 8, 2026
 
-> **The [v1 plan](plan.md) supersedes this document.** Where they differ, follow the plan. This document was revised on
-> Dec 1, 2026 to reflect the decisions made during planning and the first three milestones; the plan holds the detail
-> and anything decided since.
+> **The [v1 plan](plan.md) supersedes this document.** Where they differ, follow the plan. This document was revised in
+> December 2026 to reflect the decisions made during planning and the first three milestones, including the group
+> invite link; the plan holds the detail and anything decided since.
 
 ## Overview
 
@@ -52,10 +52,10 @@ The primary audience is a single, fixed group of friends. Roles are lightweight 
 
 | Role | Who | What they do |
 | --- | --- | --- |
-| Member | Everyone in the core group | Has a personal link, sets their profile and dietary needs, RSVPs, claims dishes, can create a dinner and host it |
+| Member | Everyone in the core group | Has a personal link, sets their profile and dietary needs, RSVPs, claims dishes, can create a dinner and host it. Joins when the organizer adds them or through the group invite link |
 | Host | The member hosting a given dinner (changes each time) | Sets date and details, manages the guest list and menu, sends announcements |
 | Group organizer | One or two trusted members | Adds or removes members, sets up the season and host rotation, chooses or changes a dinner's host, fixes anything that goes wrong |
-| Guest | A plus-one or one-off invitee | Gets a link for a single dinner; can RSVP and claim a dish, but isn't part of the group |
+| Guest | A plus-one or one-off invitee | Gets a link for a single dinner; can RSVP and claim a dish, but isn't part of the group. Becomes a member, keeping their RSVP, by joining through the group invite link |
 
 ## Access and identity
 
@@ -63,19 +63,20 @@ Nobody creates an account. Each person gets a personal link that recognizes them
 
 **Requirements**
 
-1. The organizer adds a member by name and phone number. The app drafts a text with their personal link, and the organizer sends it from their own phone.
+1. The organizer adds a member by name and phone number. The app drafts a message with their personal link, and the organizer sends it from their own phone. Or the organizer posts the group invite link (see 8) and people add themselves.
 2. Opening the link takes the person straight into the app as themselves, with no password, code entry or sign-up form.
 3. A link works on any device the person opens it from. If someone gets a new phone, they ask the organizer, who sends the link again.
 4. A guest invited to one dinner gets a link that only opens that dinner. It stops working 7 days after the dinner.
 5. The organizer can revoke a link and issue a new one (for example, a lost or forwarded phone). Replacing a link always revokes the old one.
 6. Anyone without a valid link sees nothing about the group, its dinners or its members.
-7. A link shared in the group chat (the "group link") only signs in someone who has already opened their own personal link on that device. Everyone else sees nothing.
+7. A dinner's link shared in the group chat (the "group link") only signs in someone who has already opened their own personal link on that device. Everyone else sees nothing.
+8. **Group invite link.** The organizer can create one link to post in the group chat. Anyone who opens it can join the group by giving their name and phone number: they become a member, are invited to every upcoming dinner, and are shown their personal link once. A guest who joins becomes a member and keeps their RSVP and dietary needs. Opening the link changes nothing, so link previews add nobody. The organizer can replace it (the old one stops working) or turn it off.
 
 **Security expectations**
 
 The data is low sensitivity (names, phone numbers, dietary needs, dates), so the goal is "private among friends," not high-security. Even so, links must be hard to guess, and the app must never expose one member's phone number or dietary information to anyone outside the group.
 
-**Decided: forwarded links work.** Someone who receives a forwarded link can act as its owner. That is acceptable for a trusted group, and the organizer can revoke the link. Links are not tied to a device.
+**Decided: forwarded links work.** Someone who receives a forwarded link can act as its owner. That is acceptable for a trusted group, and the organizer can revoke the link. Links are not tied to a device. The same goes for the group invite link: anyone it reaches can join, including a removed member, until the organizer replaces it. There is no approval step.
 
 ## Core concepts
 
@@ -138,7 +139,7 @@ Potluck and menu planning are one feature with two ways to use it, so the group 
 
 ### 6. Announcements and reminders by text
 
-Text message is the only outbound channel, and messages go out from the host's own phone. The app drafts each message and opens Messages, WhatsApp or the share sheet with it filled in. There is no SMS provider, so the app can't see whether a message was delivered; the host marks it as sent. The app does not require people to install anything or check it on their own.
+Text message (SMS or WhatsApp) is the only outbound channel, and messages go out from the host's own phone. The app drafts each message and opens Messages, WhatsApp or the share sheet with it filled in. Each person can say whether they have WhatsApp; messages to them offer WhatsApp first, with Text next to it. There is no SMS provider, so the app can't see whether a message was delivered; the host marks it as sent. The app does not require people to install anything or check it on their own.
 
 1. **Host announcements (v1).** The host writes a short message on the dinner page, or starts from a template (invite, nudge, date confirmed, change, waitlist opening, day-before reminder, dropped dish), and sends it to everyone invited, to confirmed guests only, or to non-responders only.
 2. **Invite text (v1).** Creating or confirming a dinner drafts an invite with a link to that dinner. The host sends it to the group chat, as one group text, or one by one with personal one-dinner links.
@@ -172,10 +173,10 @@ The host runs the dinner; everyone controls their own contributions. The organiz
 | Edit or remove someone else's dish | No | Yes | Yes |
 | Send announcements by text | No | Yes | Yes |
 | Edit own profile and dietary needs | Yes | Yes | Yes |
-| Add or remove members, reissue links | No | No | Yes |
+| Add or remove members, reissue links, manage the group invite link | No | No | Yes |
 | Set up a season and host rotation | No | No | Yes |
 
-Guests can vote, RSVP, claim a dish and edit their own dietary needs for their one dinner, and nothing else.
+Guests can vote, RSVP, claim a dish and edit their own dietary needs for their one dinner, and nothing else. Anyone holding the group invite link can join as a member.
 
 Past dinners are read-only to everyone except the organizer, so history can't be edited by accident.
 
@@ -208,7 +209,7 @@ Each flow below is the target experience. If any flow takes noticeably more step
 
 **Flow D: The organizer sets up a season**
 
-1. Organizer adds members by name and phone, and texts each their personal link from the drafted message.
+1. Organizer adds members by name and phone and sends each their personal link from the drafted message, or posts the group invite link in WhatsApp so people join themselves.
 2. They create a season with a cadence and a host order.
 3. The app generates placeholder dinners, and each host sees on the home page when their turn is coming.
 
@@ -223,7 +224,7 @@ Each flow below is the target experience. If any flow takes noticeably more step
 - **Fast.** A link opens to a usable page almost immediately, including on a weak connection at a dinner party: under 50 KB compressed and usable within 2 seconds on a slow 4G connection. The common path (RSVP and claiming a dish) works without JavaScript.
 - **Zero learning curve.** A first-time user completes an RSVP and a dish claim without instructions, help text or a tutorial.
 - **Accessible.** Readable text sizes, sufficient color contrast, screen-reader labels, and no meaning conveyed by color alone.
-- **Private by default.** Only people with a valid link see anything. Phone numbers are visible only to organizers, and to the host when sending texts. Dietary needs are visible by name to members and summarized without names for guests.
+- **Private by default.** Only people with a valid link see anything. Phone numbers are visible only to organizers, and to the host when sending texts. People who join with the group invite link are invited to every upcoming dinner, so each upcoming host sees their number; the join form says so. Dietary needs are visible by name to members and summarized without names for guests.
 - **Data ownership.** Any member can export the group's history (dinners, dishes, recipes and attendance by name, without phone numbers, links or dietary details) at any time, and the organizer can delete a member's personal data by removing them.
 - **Dependable notifications.** The app records when the host marks a message as sent, so it isn't sent twice. Because texts go from the host's phone, the app can't see whether they were delivered.
 - **Forgiving.** Mistakes are easy to undo: changing an RSVP, dropping a dish, or correcting a date never requires help.
@@ -248,7 +249,7 @@ Version 1 covers the full dinner lifecycle for one group. Anything that doesn't 
 
 | In v1 | Later | Out of scope |
 | --- | --- | --- |
-| Personal-link access, no accounts | Hosting and attendance stats | Messaging or chat between guests |
+| Personal-link access, no accounts, and a group invite link | Hosting and attendance stats | Messaging or chat between guests |
 | Fixed-date dinners and availability polls | Serving-size suggestions and scaling | Photo sharing |
 | Seasons with recurring cadence and host rotation | Shopping lists | Cost splitting and payments |
 | RSVP, plus-ones, capacity and waitlist | Multiple groups | Public events and discovery |
@@ -284,5 +285,6 @@ Version 1 covers the full dinner lifecycle for one group. Anything that doesn't 
 
 - **Adoption.** If even one or two friends keep using the chat for logistics, the app stops being the source of truth. Mitigation: every drafted text links back, and the host posts the link in WhatsApp.
 - **Feature creep.** Each extra feature threatens the "lightweight" promise. Mitigation: every new feature must pass the 30-second test.
+- **Open joining.** Anyone the group invite link reaches can join. Mitigation: the organizer can replace it or turn it off at any time, and should after removing someone.
 - **Link loss.** Without accounts, a lost link means asking the organizer. Mitigation: replacing a link is one tap and the new one is drafted as a text.
 - **Hand-sent texts.** Reminders depend on the host remembering to send them. Mitigation: the app records which announcements the host has marked as sent.

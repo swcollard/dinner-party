@@ -555,7 +555,7 @@ Time: dates are stored as UTC milliseconds. Forms use local `datetime-local` tex
 | Area | PRD | State | Where it stops |
 | --- | --- | --- | --- |
 | Personal and one-dinner links | v1 | **Built** | Link is texted or WhatsApped by the organizer manually. The app sends nothing. |
-| Group invite link | not in PRD | **Built** | No expiry or join limit; revoke by replacing it. No approval step. |
+| Group invite link | v1 (added Dec 2026) | **Built** | No expiry or join limit; revoke by replacing it. No approval step. |
 | Fixed-date dinners, edit, cancel | v1 | **Built** | |
 | RSVP, plus-ones, capacity, waitlist | v1 | **Built** | The page lists who is coming, waiting, maybe, no and not yet replied, but there are no nudge texts. |
 | Dietary needs | v1 | **Built** | Not yet checked against dishes. |
