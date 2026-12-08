@@ -5,14 +5,19 @@ where they differ, follow the plan. The PRD was revised on Dec 1, 2026 to match 
 describes what the product should do. [`architecture.md`](architecture.md) describes how the code works today,
 including what is built and what is planned.
 
-Written Nov 30, 2026, after milestones 1–3 merged (PRs #2–#12). Revised Dec 1, 2026.
+Written Nov 30, 2026, after milestones 1–3 merged (PRs #2–#12). Revised Dec 8, 2026 to build on #13 (group invite
+link and WhatsApp first).
+
+Two links are easy to confuse. The **group link** is a dinner's own link (`/d/{id}`) posted in the group chat; it signs
+in only someone who already has a session. The **group invite link** (`/j/{code}`, from #13) lets anyone holding it
+join the group as a member.
 
 ## Status
 
 | Milestone | Scope | State |
 | --- | --- | --- |
 | 1. Foundation | Workers + D1 scaffold, full v1 schema, layout, tests, CI | Done |
-| 2. Identity | Setup, members, personal and one-dinner links, revocation, permissions | Done, except the real-phone check |
+| 2. Identity | Setup, members, personal and one-dinner links, revocation, permissions, group invite link, WhatsApp first | Done (group invite link and WhatsApp in #13), except the real-phone check |
 | 3. Dinner + RSVP | Create, edit, cancel, RSVP, plus-ones, guests, capacity, waitlist, dietary restrictions, calendar | Done |
 | 4. Menu + recipes | Courses, slots, claims, assignments, free-form items, tags, warnings, recipe library | **Next** |
 | 5. Sending + polls | Compose sheet, message templates, notices, date polls | Not started |
@@ -26,6 +31,8 @@ Milestones 1–4 are enough for a pilot dinner if the host shares links by hand.
 1. **Real-phone check (blocks the design of milestone 5).** On the deployed site, check on iPhone and Android:
    - after opening a personal link once, the group link opens signed in, both from iMessage/Messages and from WhatsApp
    - "Text N people" opens Messages with every recipient and the message filled in
+   - a WhatsApp button (`wa.me`) opens a chat with that person and the message filled in, and a link preview of the
+     group invite link in WhatsApp adds nobody
 
    If the group link loses the sign-in, milestone 5 sends one-dinner links one by one by default instead.
 2. **Commit `wrangler.jsonc`.** The first deploy wrote the new `database_id` into it and reformatted it with tabs. Keep the
@@ -43,6 +50,12 @@ These came from planning and review. Don't reopen them without a reason.
   reminders in v1.
 - **Links:** forwarded links work; the organizer can revoke them. A group link needs an existing session; one-dinner links
   expire 7 days after their dinner.
+- **Group invite link (#13):** anyone holding it can join as a member and is invited to every upcoming dinner. A guest
+  who joins becomes a member and keeps their RSVP, seat and dietary needs. It never expires and needs no approval; the
+  organizer replaces it or turns it off, which is the only way to keep out someone it was forwarded to or a removed
+  member.
+- **WhatsApp first (#13):** each person can say they have WhatsApp (themselves, when joining, or set by an organizer).
+  Messages to them offer WhatsApp first, with Text next to it.
 - **Any member can create a dinner** and becomes its host. Only organizers choose someone else as host.
 - **Dietary restrictions are visible by name to members**, and summarized without names, seated people only, for guests.
 - **The waitlist is derived** from `(queued_at, people before plus-ones, id)`, never stored.
@@ -57,7 +70,8 @@ and the host's page updates.
 
 ### Data
 
-The tables already exist (`courses`, `slots`, `dishes`, `dish_tags`, `recipes`). Add migration `0003`:
+The tables already exist (`courses`, `slots`, `dishes`, `dish_tags`, `recipes`). Add migration `0004` (`0003` is #13's
+`has_whatsapp` and `join_code`):
 
 - Backfill a menu for existing dinners from `group_settings.default_courses` with SQLite's `json_each`. A course with
   `"host": true` gets its slots assigned to the host with `assignment_status = 'accepted'`.
@@ -109,7 +123,7 @@ a member who said no or maybe, and a one-dinner link that hasn't replied.
 
 | PR | Contents |
 | --- | --- |
-| 4a | Migration `0003` with backfill; menu created with each dinner; menu shown on the dinner page with gaps; host menu editing; fix the `openapi.yaml` strings |
+| 4a | Migration `0004` with backfill; menu created with each dinner; menu shown on the dinner page with gaps; host menu editing |
 | 4b | Claim, edit and drop your own dish; free-form items; "Just taken"; host edits or removes any dish |
 | 4c | Assign, accept, can't do it; `assignment` and `drop` notices shown on the dinner page |
 | 4d | Tags; allergy and duplicate warnings |
@@ -188,7 +202,7 @@ Flows B and C (nudge and reminder steps) pass as Playwright tests. Opted-out mem
 - **Export:** a JSON download of dinners, dishes, recipes and attendance by name. No phone numbers, links or dietary
   details. Any member may download it.
 - **Personal data deletion** is already done by removal (#10). Confirm that removal also scrubs any new personal fields
-  added in milestones 4–6.
+  added in milestones 4–6. Removal doesn't clear #13's `has_whatsapp` yet; clear it with the phone number.
 
 Stacked PRs: 6a group settings · 6b seasons and rotation · 6c host changes · 6d history and export.
 
@@ -210,6 +224,9 @@ Done when Flow D passes as a Playwright test.
 - Some writes quietly do nothing for ids that aren't yours (architecture gotcha 6). Fine for safety, but consider a message.
 - Creating a dinner ignores "close replies" (architecture gotcha 8).
 - Only organizers can see and fix most mistakes; there's no undo beyond what each form offers.
+- The group invite link is a standing credential: a removed member can rejoin with it until an organizer replaces it.
+- People who join with the group invite link are invited to every upcoming dinner, so every upcoming host sees their
+  phone number. The join form says so.
 
 ## Working conventions
 
