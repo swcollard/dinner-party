@@ -15,6 +15,7 @@ const profileForm = z.object({
   name: personName,
   phone: z.string().trim(),
   textsOptOut: z.literal("on").optional(),
+  hasWhatsapp: z.literal("on").optional(),
   ...needFields,
 });
 
@@ -31,6 +32,9 @@ profile.get("/profile", async (c) => {
       <form method="post" action="/profile" class="stack">
         <Field label="Name" name="name" value={person.name} required autocomplete="name" />
         <Field label="Phone" name="phone" type="tel" value={person.phone ?? ""} autocomplete="tel" />
+        <label class="check">
+          <input type="checkbox" name="hasWhatsapp" checked={!!person.has_whatsapp} /> Message me on WhatsApp
+        </label>
         <NeedFields needs={await listNeeds(c.env.DB, person.id)} />
         <label class="check">
           <input type="checkbox" name="textsOptOut" checked={!!person.texts_opt_out} /> Leave me out of texts
@@ -52,7 +56,7 @@ profile.post("/profile", async (c) => {
     await saveProfile(
       c.env.DB,
       actor.person.id,
-      { name: form.data.name, phone, textsOptOut: !!form.data.textsOptOut },
+      { name: form.data.name, phone, textsOptOut: !!form.data.textsOptOut, hasWhatsapp: !!form.data.hasWhatsapp },
       toNeeds(form.data),
     );
   } catch (error) {

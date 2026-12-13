@@ -40,13 +40,13 @@ export async function saveNeeds(db: D1Database, personId: number, needs: Need[])
 export async function saveProfile(
   db: D1Database,
   personId: number,
-  profile: { name: string; phone: string | null; textsOptOut: boolean },
+  profile: { name: string; phone: string | null; textsOptOut: boolean; hasWhatsapp: boolean },
   needs: Need[],
 ): Promise<void> {
   await db.batch([
     db
-      .prepare("UPDATE people SET name = ?, phone = ?, texts_opt_out = ? WHERE id = ?")
-      .bind(profile.name, profile.phone, profile.textsOptOut ? 1 : 0, personId),
+      .prepare("UPDATE people SET name = ?, phone = ?, texts_opt_out = ?, has_whatsapp = ? WHERE id = ?")
+      .bind(profile.name, profile.phone, profile.textsOptOut ? 1 : 0, profile.hasWhatsapp ? 1 : 0, personId),
     ...replaceNeeds(db, personId, needs),
   ]);
 }

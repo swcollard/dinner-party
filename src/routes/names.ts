@@ -6,6 +6,9 @@ export const personName = z
   .transform((name) => name.normalize("NFKC").replace(/\s+/g, " ").trim())
   .pipe(z.string().min(1).max(80));
 
+/** Adding a member, by an organizer or by someone using the group invite link. */
+export const memberForm = z.object({ name: personName, phone: z.string(), hasWhatsapp: z.literal("on").optional() });
+
 export const NAME_TAKEN = "Someone in the group already goes by that name. Add an initial to tell them apart.";
 
 /** The database refuses two current members with the same name, ignoring case (people_member_name). */

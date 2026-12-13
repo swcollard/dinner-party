@@ -104,6 +104,18 @@ async function dinnerSession(c: Context<AppEnv>, dinnerPublicId: string) {
   return token && found?.dinnerPublicId === dinnerPublicId ? { token, found } : null;
 }
 
+/** Everyone this browser holds a working one-dinner link for, checked as strictly as on the dinner's pages. */
+export async function dinnerIdentities(c: Context<AppEnv>): Promise<{ person: Person; dinnerPublicId: string }[]> {
+  const prefix = cookieName(c, "dc_");
+  const found = [];
+  for (const name of Object.keys(getCookie(c))) {
+    if (!name.startsWith(prefix)) continue;
+    const session = await dinnerSession(c, name.slice(prefix.length));
+    if (session) found.push({ person: session.found.person, dinnerPublicId: session.found.dinnerPublicId });
+  }
+  return found;
+}
+
 /** Who this browser acts as on a dinner's pages: its one-dinner link if it has one, else the personal one. */
 export async function identityOnDinner(c: Context<AppEnv>, dinnerPublicId: string): Promise<Person | null> {
   return (await dinnerSession(c, dinnerPublicId))?.found.person ?? c.get("actor")?.person ?? null;

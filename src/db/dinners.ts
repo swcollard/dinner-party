@@ -88,12 +88,16 @@ export async function createDinner(
   return publicId;
 }
 
-export async function addGuest(db: D1Database, dinnerId: number, name: string, phone: string | null): Promise<void> {
+export async function addGuest(
+  db: D1Database,
+  dinnerId: number,
+  guest: { name: string; phone: string | null; hasWhatsapp: boolean },
+): Promise<void> {
   const personId = randomId();
   await db.batch([
     db
-      .prepare("INSERT INTO people (public_id, kind, name, phone) VALUES (?, 'guest', ?, ?)")
-      .bind(personId, name, phone),
+      .prepare("INSERT INTO people (public_id, kind, name, phone, has_whatsapp) VALUES (?, 'guest', ?, ?, ?)")
+      .bind(personId, guest.name, guest.phone, guest.hasWhatsapp && guest.phone ? 1 : 0),
     db
       .prepare(
         "INSERT INTO invitations (public_id, dinner_id, person_id) SELECT ?, ?, id FROM people WHERE public_id = ?",

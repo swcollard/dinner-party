@@ -126,8 +126,11 @@ info:
 
     ## Privacy rules worth knowing
 
-    * Phone numbers are shown on the organizer's Members page and are embedded in the `sms:` links on a
-      host's *Send invite* page. They are deleted when a member or guest is removed.
+    * Phone numbers are shown on the organizer's Members page and are embedded in the `sms:` and `wa.me`
+      links on a host's *Send invite* page. They are deleted when a member or guest is removed. People
+      who join with the group invite link are invited to every upcoming dinner, so those hosts see them.
+    * Anyone holding the group invite link (`/j/{code}`) can join, including a removed member, until an
+      organizer replaces or turns it off.
     * Members see dietary needs by name. **Guests** see only an anonymous summary, and only for people
       holding a seat.
     * Removing a member keeps their name (so history reads correctly) and deletes their phone, needs
@@ -144,7 +147,7 @@ servers:
 
 tags:
   - name: Setup and access
-    description: First-run setup, opening and forgetting links.
+    description: First-run setup, opening and forgetting links, and joining with the group invite link.
   - name: Dinners
     description: Listing, creating, editing, cancelling and viewing dinners.
   - name: RSVP
@@ -295,6 +298,66 @@ paths:
           $ref: '#/components/responses/CrossSite'
         '404':
           $ref: '#/components/responses/Neutral'
+
+  /j/{code}:
+    parameters:
+      - $ref: '#/components/parameters/JoinCode'
+    get:
+      tags: [Setup and access]
+      operationId: showJoin
+      summary: Open the group invite link
+      description: |
+        Shows the join form, and changes nothing, so link previews are safe. If the browser holds exactly
+        one guest's one-dinner cookies, the form is prefilled with that guest's details and joining keeps
+        their RSVP.
+      security: []
+      x-reads: [GroupSettings, Person, Invitation]
+      responses:
+        '200':
+          $ref: '#/components/responses/Html'
+          description: |
+            The join form; or "You're already in" for a browser with a valid personal cookie; or "Open this
+            link in a private window" for a browser holding a member's one-dinner link or several people's.
+        '404':
+          $ref: '#/components/responses/Neutral'
+          description: Not the current code (wrong, replaced or turned off), or there is no group.
+    post:
+      tags: [Setup and access]
+      operationId: joinGroup
+      summary: Join the group
+      description: |
+        For a browser that knows nobody, creates a member and invites them to **every dinner that is not
+        past**, like `POST /members`. For a browser holding one guest's one-dinner cookies, turns that guest
+        into a member instead (same `Person`, so RSVPs, seats and needs carry over), invites them to the
+        upcoming dinners they weren't on, and clears those one-dinner cookies.
+
+        Either way it sets the personal cookie and answers `200` with a page showing the new personal link.
+        That link is shown only in this response, so it can't be reopened later from a borrowed phone.
+      security: []
+      x-reads: [GroupSettings, Dinner, Person, Invitation]
+      x-writes: [Person, Invitation]
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/MemberForm'
+      responses:
+        '200':
+          $ref: '#/components/responses/Html'
+          description: Joined. Sets the personal cookie and shows the personal link once.
+        '400':
+          $ref: '#/components/responses/Problem'
+          description: Name missing or the phone number is not a full valid number.
+        '403':
+          $ref: '#/components/responses/CrossSite'
+        '404':
+          $ref: '#/components/responses/Neutral'
+        '409':
+          $ref: '#/components/responses/Problem'
+          description: |
+            A current member already has that name (ignoring case), or the browser already knows a member
+            or several people (the same pages as `GET`).
 
   /forget:
     post:
@@ -764,7 +827,7 @@ paths:
       operationId: showProfile
       summary: Your profile
       description: |
-        Name, phone, text opt-out, and dietary needs, which apply to every dinner. **Personal link only**:
+        Name, phone, WhatsApp, text opt-out, and dietary needs, which apply to every dinner. **Personal link only**:
         one-dinner links are refused here because they are visible to hosts.
       x-permission: profile.own
       x-reads: [Person, DietaryNeed]
@@ -778,7 +841,7 @@ paths:
       operationId: saveProfile
       summary: Save your profile
       description: |
-        Updates the person's name, phone and `texts_opt_out`, and **replaces** their dietary needs with the
+        Updates the person's name, phone, `has_whatsapp` and `texts_opt_out`, and **replaces** their dietary needs with the
         submitted set. Member names must stay unique ignoring case, so nobody can pass as someone else.
       x-permission: profile.own
       x-writes: [Person, DietaryNeed]
@@ -885,14 +948,16 @@ paths:
       operationId: listMembers
       summary: Members page
       description: |
-        Every current member with their phone number, a signed **personal link** to copy or text, and
-        controls to replace the link, toggle organizer, or remove them. **This page exposes working
+        The group invite link (with controls to create, replace or turn it off), then every current member
+        with their phone number, a signed **personal link** to copy, text or WhatsApp (WhatsApp first for
+        people with `has_whatsapp`), and controls to replace the link, set WhatsApp, toggle organizer, or
+        remove them. **This page exposes working
         credentials for the whole group.**
 
         All `/members` routes share one gate: strangers get the neutral `404`; signed-in non-organizers
         get a `403` problem page.
       x-permission: members.manage
-      x-reads: [Person]
+      x-reads: [GroupSettings, Person]
       responses:
         '200':
           $ref: '#/components/responses/Html'
@@ -934,6 +999,62 @@ paths:
         '409':
           $ref: '#/components/responses/Problem'
           description: A current member already has that name (ignoring case).
+
+  /members/join-link:
+    post:
+      tags: [Members]
+      operationId: setJoinLink
+      summary: Create, replace or turn off the group invite link
+      description: |
+        `on=1` stores a new random `GroupSettings.join_code`, so any earlier `/j/{code}` link stops
+        working. `on=0` clears it, turning the group invite link off.
+      x-permission: members.manage
+      x-writes: [GroupSettings]
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/OrganizerForm'
+      responses:
+        '303':
+          $ref: '#/components/responses/Redirect'
+          description: Redirects to `/members`.
+        '400':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Neutral'
+
+  /members/{id}/whatsapp:
+    parameters:
+      - $ref: '#/components/parameters/PersonId'
+    post:
+      tags: [Members]
+      operationId: setHasWhatsapp
+      summary: Set whether a person is messaged on WhatsApp
+      description: |
+        `on=1` sets `Person.has_whatsapp`, `on=0` clears it. Redirects even if the id matches nobody
+        current.
+      x-permission: members.manage
+      x-writes: [Person]
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/OrganizerForm'
+      responses:
+        '303':
+          $ref: '#/components/responses/Redirect'
+          description: Redirects to `/members`.
+        '400':
+          $ref: '#/components/responses/Problem'
+        '403':
+          $ref: '#/components/responses/Problem'
+        '404':
+          $ref: '#/components/responses/Neutral'
 
   /members/{id}/reissue:
     parameters:
@@ -1105,6 +1226,15 @@ components:
         type: string
         pattern: '^[\w-]{22}\.[\d-]+\.[\w-]{43}$'
 
+    JoinCode:
+      name: code
+      in: path
+      required: true
+      description: The group's current `join_code`. Random, not signed; compared in constant time.
+      schema:
+        type: string
+        pattern: '^[\w-]{22}$'
+
   headers:
     Location:
       description: Where to go next.
@@ -1180,7 +1310,7 @@ components:
       type: object
       description: |
         The one group this installation serves (`group_settings`, constrained to `id = 1`). Created by
-        `POST /setup`; there is no endpoint to edit it afterwards.
+        `POST /setup`. Afterwards only `join_code` changes, through `POST /members/join-link`.
       required: [name, time_zone, default_courses]
       properties:
         name:
@@ -1196,6 +1326,14 @@ components:
           description: Stored as JSON text. Template for each new dinner's menu (planned; not used yet).
           items:
             $ref: '#/components/schemas/CourseTemplate'
+        join_code:
+          oneOf:
+            - type: string
+              pattern: '^[\w-]{22}$'
+            - type: 'null'
+          description: |
+            Code in the group invite link `/j/{code}`. `null` means the link is off (the default). A
+            credential: rendered only on the Members page.
 
     CourseTemplate:
       type: object
@@ -1227,7 +1365,7 @@ components:
 
         Two current members cannot share a name, ignoring case (a unique index on `lower(name)` where
         `kind = member` and not removed).
-      required: [public_id, kind, name, phone, is_organizer, texts_opt_out, link_version, removed_at]
+      required: [public_id, kind, name, phone, is_organizer, texts_opt_out, has_whatsapp, link_version, removed_at]
       properties:
         public_id:
           $ref: '#/components/schemas/PublicId'
@@ -1249,7 +1387,12 @@ components:
           description: Members only. The group always keeps at least one.
         texts_opt_out:
           type: boolean
-          description: Excludes the person from the app's `sms:` shortcuts. They can still use their link.
+          description: Excludes the person from the app's `sms:` and `wa.me` shortcuts. They can still use their link.
+        has_whatsapp:
+          type: boolean
+          description: |
+            Self-reported, or set by an organizer: a browser can't detect it. When true and the person has a
+            phone, their message buttons open a WhatsApp chat first, with Text as a fallback.
         link_version:
           type: integer
           minimum: 1
@@ -1870,6 +2013,10 @@ components:
         phone:
           type: string
           description: Optional; send an empty string to skip.
+        hasWhatsapp:
+          type: string
+          const: 'on'
+          description: A ticked "Has WhatsApp" checkbox. Ignored without a phone.
 
     ProfileForm:
       allOf:
@@ -1888,6 +2035,10 @@ components:
               type: string
               const: 'on'
               description: A ticked "Leave me out of texts" checkbox.
+            hasWhatsapp:
+              type: string
+              const: 'on'
+              description: A ticked "Message me on WhatsApp" checkbox. Omit to clear it.
 
     MemberForm:
       type: object
@@ -1900,6 +2051,10 @@ components:
         phone:
           type: string
           description: Required here, unlike guests. A full number, e.g. `5125550104` or `+442071838750`.
+        hasWhatsapp:
+          type: string
+          const: 'on'
+          description: A ticked "Has WhatsApp" (Members) or "Message me on WhatsApp" (join form) checkbox.
 
     OrganizerForm:
       type: object
@@ -1908,4 +2063,5 @@ components:
         'on':
           type: string
           enum: ['0', '1']
-          description: '`1` makes the person an organizer; `0` removes the role.'
+          description: |
+            `1` turns the setting on, `0` turns it off. Used for organizer, WhatsApp and the group invite link.

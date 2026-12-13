@@ -1,6 +1,8 @@
 import { type Context, Hono } from "hono";
 import { z } from "zod";
 import {
+  dinnerIdentities,
+  forgetInvitation,
   forgetPerson,
   identityOnDinner,
   invitationExpiresAt,
@@ -11,13 +13,13 @@ import {
   verifyPersonal,
 } from "../auth/session";
 import { MIN_SECRET_LENGTH, secretsMatch } from "../auth/tokens";
-import { createGroup, findActivePerson, getSettings } from "../db/people";
+import { addMember, createGroup, findActivePerson, getSettings, promoteGuest } from "../db/people";
 import { normalizePhone } from "../domain/messages";
 import { isTimeZone } from "../domain/time";
 import type { AppEnv, Person } from "../types";
 import { Field, Layout } from "../views/layout";
-import { neutral, problem, readForm } from "./http";
-import { personName } from "./names";
+import { absoluteUrl, neutral, problem, readForm } from "./http";
+import { isNameTaken, memberForm, personName } from "./names";
 
 const setupForm = z.object({
   secret: z.string(),
@@ -138,6 +140,140 @@ access.post("/i/:token", async (c) => {
   if (!found) return neutral(c);
   rememberInvitation(c, token, found.dinnerPublicId, invitationExpiresAt(found.dinnerStartsAt));
   return c.redirect(`/d/${found.dinnerPublicId}`, 303);
+});
+
+/** The group's settings, if `code` is its current group invite code. */
+async function verifyJoinCode(c: Context<AppEnv>, code: string) {
+  if (!/^[\w-]{22}$/.test(code)) return null;
+  const settings = await getSettings(c.env.DB);
+  if (!settings?.join_code) return null;
+  return (await secretsMatch(code, settings.join_code)) ? settings : null;
+}
+
+type Joiner =
+  | { kind: "new" }
+  /** Joining turns this guest into a member, so they keep their RSVPs instead of appearing twice. */
+  | { kind: "guest"; person: Person; dinnerPublicIds: string[] }
+  /** Already a member: signed in, or holding a member's one-dinner link. */
+  | { kind: "member"; person: Person; signedIn: boolean }
+  | { kind: "several" };
+
+async function whoIsJoining(c: Context<AppEnv>): Promise<Joiner> {
+  const actor = c.get("actor");
+  if (actor?.scope === "full") return { kind: "member", person: actor.person, signedIn: true };
+  const held = await dinnerIdentities(c);
+  const people = new Map(held.map(({ person }) => [person.id, person]));
+  if (people.size === 0) return { kind: "new" };
+  if (people.size > 1) return { kind: "several" };
+  const [person] = people.values();
+  if (person!.kind === "member") return { kind: "member", person: person!, signedIn: false };
+  return { kind: "guest", person: person!, dinnerPublicIds: held.map((h) => h.dinnerPublicId) };
+}
+
+function CantJoin(props: { c: Context<AppEnv>; group: string; joiner: Exclude<Joiner, { kind: "new" | "guest" }> }) {
+  const { c, group, joiner } = props;
+  if (joiner.kind === "member" && joiner.signedIn) {
+    return (
+      <Layout title={`You're already in ${group}`} actor={c.get("actor")}>
+        <h1>You're already in {group}</h1>
+        <p>This browser knows you as {joiner.person.name}. Someone else on this device? Choose "Not you?" first.</p>
+        <p><a class="button" href="/">See dinners</a></p>
+      </Layout>
+    );
+  }
+  return (
+    <Layout title="Open this link in a private window">
+      <h1>Open this link in a private window</h1>
+      <p>
+        {joiner.kind === "member"
+          ? `This browser has ${joiner.person.name}'s dinner invite. If that's you, you're already in ${group}: ask an organizer to send your personal link.`
+          : "This browser has dinner invites for more than one person, so it can't tell who's joining."}
+      </p>
+      <p>To join as someone new, open the group invite link in a private or incognito window.</p>
+    </Layout>
+  );
+}
+
+// Link previews fetch this, so GET only shows the form.
+access.get("/j/:code", async (c) => {
+  const settings = await verifyJoinCode(c, c.req.param("code"));
+  if (!settings) return neutral(c);
+  const joiner = await whoIsJoining(c);
+  if (joiner.kind !== "new" && joiner.kind !== "guest") return c.html(<CantJoin c={c} group={settings.name} joiner={joiner} />);
+  const guest = joiner.kind === "guest" ? joiner.person : null;
+  return c.html(
+    <Layout title={`Join ${settings.name}`}>
+      <h1>Join {settings.name}</h1>
+      <p>Add yourself to see the group's dinners, RSVP and sign up to bring something.</p>
+      {guest && <p>You're invited to a dinner as {guest.name}. Joining keeps your RSVP.</p>}
+      <form method="post" action={c.req.path} class="stack">
+        <Field label="Your name" name="name" required autocomplete="name" value={guest?.name} />
+        <Field label="Your phone" name="phone" type="tel" required autocomplete="tel" value={guest?.phone ?? undefined} />
+        <label class="check">
+          <input type="checkbox" name="hasWhatsapp" checked={!!guest?.has_whatsapp} /> Message me on WhatsApp
+        </label>
+        <p>Everyone in the group sees your name. Organizers and the hosts of dinners you're invited to see your phone number.</p>
+        <button>Join</button>
+      </form>
+    </Layout>,
+  );
+});
+
+access.post("/j/:code", async (c) => {
+  const back = c.req.path;
+  const settings = await verifyJoinCode(c, c.req.param("code"));
+  if (!settings) return neutral(c);
+  const joiner = await whoIsJoining(c);
+  if (joiner.kind !== "new" && joiner.kind !== "guest") {
+    return c.html(<CantJoin c={c} group={settings.name} joiner={joiner} />, 409);
+  }
+  const form = await readForm(c, memberForm);
+  const phone = form.success && normalizePhone(form.data.phone);
+  if (!form.success || !phone) return problem(c, "Enter your name and your full phone number.", back);
+  const member = { name: form.data.name, phone, hasWhatsapp: !!form.data.hasWhatsapp };
+
+  let publicId: string;
+  try {
+    if (joiner.kind === "guest") {
+      publicId = joiner.person.public_id;
+      if (!(await promoteGuest(c.env.DB, publicId, member, settings.time_zone))) return problem(c, "Try that again.", back);
+    } else {
+      publicId = await addMember(c.env.DB, member, settings.time_zone);
+    }
+  } catch (error) {
+    if (isNameTaken(error)) {
+      return problem(
+        c,
+        "Someone in the group already goes by that name. If that's you, ask an organizer to send your link again. Otherwise, add an initial.",
+        back,
+        409,
+      );
+    }
+    throw error;
+  }
+  const person = await findActivePerson(c.env.DB, publicId);
+  if (!person) return neutral(c);
+  rememberPerson(c, await personalToken(c.env.LINK_SECRET, person));
+  // Their personal link now covers these dinners.
+  if (joiner.kind === "guest") for (const id of joiner.dinnerPublicIds) forgetInvitation(c, id);
+
+  // Shown only here, so a borrowed phone can't be used to copy someone's link later.
+  const link = absoluteUrl(c, `/k/${await personalToken(c.env.LINK_SECRET, person)}`);
+  return c.html(
+    <Layout title="You're in" actor={{ person, scope: "full" }}>
+      <h1>You're in, {person.name}</h1>
+      <p>
+        This browser will remember you. To get back in from another phone or browser, save your personal link
+        somewhere private now: it won't be shown again. Anyone who opens it acts as you.
+      </p>
+      <label>Your personal link <input readonly value={link} /></label>
+      <div class="actions">
+        <button type="button" class="secondary" data-copy={link} hidden>Copy link</button>
+        <a class="button" href="/">See dinners</a>
+      </div>
+      <p><a href="/profile">Add dietary restrictions</a></p>
+    </Layout>,
+  );
 });
 
 access.post("/forget", (c) => {
