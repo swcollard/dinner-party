@@ -93,12 +93,13 @@ describe("cookies", () => {
 describe("removing people", () => {
   it("deletes a removed member's phone number and dietary restrictions, and their plus-ones' too", async () => {
     const { sam, bo, boLink, dinner } = await seed();
+    await bindings.DB.prepare("UPDATE people SET has_whatsapp = 1 WHERE name = 'Bo'").run();
     await bo.post(`${dinner}/diet`, { need: "diet:vegan", other: "" });
     await bo.post(`${dinner}/rsvp`, { rsvp: "yes" });
     await bo.post(`${dinner}/plus-ones`, { name: "Dot", need: "allergen:fish", other: "" });
     await sam.post(`/members/${tokenOf(boLink).slice(3).split(".")[0]}/remove`);
-    expect(await bindings.DB.prepare("SELECT phone, removed_at IS NOT NULL AS removed FROM people WHERE name = 'Bo'").first())
-      .toEqual({ phone: null, removed: 1 });
+    expect(await bindings.DB.prepare("SELECT phone, has_whatsapp, removed_at IS NOT NULL AS removed FROM people WHERE name = 'Bo'").first())
+      .toEqual({ phone: null, has_whatsapp: 0, removed: 1 });
     expect(await bindings.DB.prepare("SELECT COUNT(*) AS n FROM dietary_needs").first("n")).toBe(0);
     expect(await bindings.DB.prepare("SELECT diet FROM attendees WHERE plus_one_name = 'Dot'").first("diet")).toBe("[]");
   });
@@ -111,7 +112,8 @@ describe("removing people", () => {
   });
   it("lets a host take a guest off a dinner, ending their link and deleting their details", async () => {
     const { ana, dinner } = await seed();
-    await ana.post(`${dinner}/guests`, { name: "Cy", phone: "5125550199" });
+    await ana.post(`${dinner}/guests`, { name: "Cy", phone: "5125550199", hasWhatsapp: "on" });
+    expect(await bindings.DB.prepare("SELECT has_whatsapp FROM people WHERE name = 'Cy'").first("has_whatsapp")).toBe(1);
     const cyLink = (await links(ana, `${dinner}/send`, "i"))[1]!;
     const cy = new Browser();
     await cy.get(cyLink);
@@ -123,7 +125,8 @@ describe("removing people", () => {
     expect((await cy.get(dinner)).status).toBe(404);
     expect((await new Browser().get(cyLink)).status).toBe(404);
     expect((await ana.get(dinner)).body).not.toContain("Cy");
-    expect(await bindings.DB.prepare("SELECT phone FROM people WHERE name = 'Cy'").first("phone")).toBeNull();
+    expect(await bindings.DB.prepare("SELECT phone, has_whatsapp FROM people WHERE name = 'Cy'").first())
+      .toEqual({ phone: null, has_whatsapp: 0 });
     expect(await bindings.DB.prepare("SELECT COUNT(*) AS n FROM dietary_needs").first("n")).toBe(0);
     expect((await ana.post(`${dinner}/guests/${invitation}/remove`)).status).toBe(404);
   });

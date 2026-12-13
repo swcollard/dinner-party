@@ -153,7 +153,7 @@ export async function removeGuest(db: D1Database, dinnerId: number, invitationPu
   const [removed] = await db.batch([
     db
       .prepare(
-        `UPDATE people SET removed_at = ?3, phone = NULL, link_version = link_version + 1
+        `UPDATE people SET removed_at = ?3, phone = NULL, has_whatsapp = 0, link_version = link_version + 1
          WHERE removed_at IS NULL AND id IN (${guest})`,
       )
       .bind(dinnerId, invitationPublicId, Date.now()),

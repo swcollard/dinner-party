@@ -20,7 +20,7 @@ export function configProblems(env: Partial<Bindings>): string[] {
 export const requireConfig: MiddlewareHandler<AppEnv> = async (c, next) => {
   const problems = configProblems(c.env);
   if (problems.length === 0) return next();
-  console.error(`Dinner Club is misconfigured: ${problems.join(" ")}`);
+  console.error(`Dinner Party is misconfigured: ${problems.join(" ")}`);
   return c.html(
     <Layout title="Not set up yet">
       <h1>Not set up yet</h1>
