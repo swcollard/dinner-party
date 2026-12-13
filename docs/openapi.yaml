@@ -1393,6 +1393,7 @@ components:
           description: |
             Self-reported, or set by an organizer: a browser can't detect it. When true and the person has a
             phone, their message buttons open a WhatsApp chat first, with Text as a fallback.
+            Cleared on removal.
         link_version:
           type: integer
           minimum: 1

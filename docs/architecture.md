@@ -100,7 +100,7 @@ erDiagram
         text phone "E.164, cleared on removal"
         int is_organizer
         int texts_opt_out
-        int has_whatsapp "message on WhatsApp first"
+        int has_whatsapp "message on WhatsApp first, cleared on removal"
         int link_version "bump to revoke links"
         int removed_at "soft delete"
     }
@@ -524,7 +524,7 @@ Plus `GET /styles.css` and `GET /app.js` from `public/`.
 | | Removing a **member** | Removing a **guest** |
 | --- | --- | --- |
 | `removed_at` set | ✓ | ✓ |
-| Phone cleared | ✓ | ✓ |
+| Phone and `has_whatsapp` cleared | ✓ | ✓ |
 | `link_version` bumped (links die) | ✓ | ✓ |
 | `is_organizer` cleared | ✓ | n/a |
 | Dietary needs deleted | ✓ | ✓ |

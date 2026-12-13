@@ -141,8 +141,8 @@ export async function setOrganizer(db: D1Database, publicId: string, on: boolean
 }
 
 /**
- * Keeps the name, so past dinners still read correctly, but deletes the phone number, dietary needs
- * and the needs of any plus-ones they brought.
+ * Keeps the name, so past dinners still read correctly, but deletes the phone number (and whether it has
+ * WhatsApp), dietary needs and the needs of any plus-ones they brought.
  */
 export async function removeMember(db: D1Database, publicId: string): Promise<boolean> {
   // The deletes run only if the update did: they look for the person already marked removed.
@@ -150,7 +150,8 @@ export async function removeMember(db: D1Database, publicId: string): Promise<bo
   const [result] = await db.batch([
     db
       .prepare(
-        `UPDATE people SET removed_at = ?2, is_organizer = 0, link_version = link_version + 1, phone = NULL
+        `UPDATE people SET removed_at = ?2, is_organizer = 0, link_version = link_version + 1, phone = NULL,
+             has_whatsapp = 0
          WHERE public_id = ?1 AND kind = 'member' AND removed_at IS NULL AND ${KEEPS_AN_ORGANIZER}`,
       )
       .bind(publicId, Date.now()),

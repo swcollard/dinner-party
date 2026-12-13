@@ -202,7 +202,7 @@ Flows B and C (nudge and reminder steps) pass as Playwright tests. Opted-out mem
 - **Export:** a JSON download of dinners, dishes, recipes and attendance by name. No phone numbers, links or dietary
   details. Any member may download it.
 - **Personal data deletion** is already done by removal (#10). Confirm that removal also scrubs any new personal fields
-  added in milestones 4–6. Removal doesn't clear #13's `has_whatsapp` yet; clear it with the phone number.
+  added in milestones 4–6 (#13's `has_whatsapp` is already cleared with the phone number).
 
 Stacked PRs: 6a group settings · 6b seasons and rotation · 6c host changes · 6d history and export.
 
